@@ -28,10 +28,12 @@ def db():
     client.drop_database(database.name)
 
 
-def add_job(db, minute, status="NOT_STARTED", robot=None):
+def add_job(db, minute, status="NOT_STARTED", robot=None, priority=None):
     doc = {"status": status, "create_date": T0 + datetime.timedelta(minutes=minute)}
     if robot is not None:
         doc["robot"] = robot
+    if priority is not None:
+        doc["priority"] = priority
     return db.jobs.insert_one(doc).inserted_id
 
 
@@ -59,6 +61,48 @@ def test_oldest_job_wins(db):
     add_job(db, 2)
     assert claim(db, "microduck")
     assert not claim(db, "roboracer")
+
+
+def test_idle_job_waits_for_every_normal_job(db):
+    alive(db, "roboracer", "microduck")
+    add_job(db, 1, robot="microduck", priority=job_queue.IDLE)
+    add_job(db, 2)
+    assert claim(db, "roboracer")
+    assert not claim(db, "microduck")
+
+
+def test_idle_job_waits_for_follow_ups_after_a_job_ends(db):
+    alive(db, "microduck")
+    add_job(db, 1, robot="microduck", priority=job_queue.IDLE)
+    done = add_job(db, 0, status="DONE", robot="openbeni")
+    db.jobs.update_one({"_id": done}, {"$set": {"ended_at": NOW - datetime.timedelta(seconds=30)}})
+    assert not claim(db, "microduck")
+    db.jobs.update_one({"_id": done}, {"$set": {"ended_at": NOW - datetime.timedelta(seconds=job_queue.IDLE_SETTLE_S + 1)}})
+    assert claim(db, "microduck")
+
+
+def test_own_normal_job_runs_before_own_older_idle_job(db):
+    idle = add_job(db, 1, robot="microduck", priority=job_queue.IDLE)
+    normal = add_job(db, 2, robot="microduck")
+    mine = {"status": "NOT_STARTED", **job_queue.robot_filter("microduck")}
+    assert job_queue.oldest(db, mine)["_id"] == normal
+    db.jobs.delete_one({"_id": normal})
+    assert job_queue.oldest(db, mine)["_id"] == idle
+
+
+def test_outdated_workers_lists_live_workers_without_the_current_queue_version(db):
+    alive(db, "roboracer", "microduck")
+    alive(db, "openbeni", age_s=job_queue.HEARTBEAT_TTL_S + 5)
+    db.workers.update_one({"_id": "microduck"}, {"$set": {"queue_version": job_queue.QUEUE_VERSION}})
+    assert job_queue.outdated_workers(db, now=NOW) == ["roboracer"]
+    job_queue.beat(db, "roboracer")
+    assert job_queue.outdated_workers(db) == []
+
+
+def test_queue_order_puts_idle_last():
+    early_idle = {"priority": "idle", "create_date": T0}
+    late = {"create_date": NOW}
+    assert sorted([early_idle, late], key=job_queue.queue_order) == [late, early_idle]
 
 
 def test_legacy_job_without_robot_is_roboracer(db):

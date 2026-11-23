@@ -10,6 +10,7 @@ import { SystemPage } from './pages/SystemPage';
 import { InsightsPage, WEAKNESS_LAYERS, type InsightsSearch } from './pages/InsightsPage';
 import type { WeaknessLayer } from './lib/api';
 import { LAB_TABS, LabPage, type LabSearch, type LabTab } from './pages/LabPage';
+import { ExperimentPage } from './pages/ExperimentPage';
 import { ProposalPage } from './pages/ProposalPage';
 import { ModelPage } from './pages/ModelPage';
 import { MODEL_FILTERS, ModelsPage, type ModelFilter, type ModelsSearch } from './pages/ModelsPage';
@@ -123,6 +124,8 @@ const proposal = createRoute({
   validateSearch: (s: Record<string, unknown>): { edit?: boolean } => ({ edit: s.edit === true || s.edit === 'true' ? true : undefined }),
 });
 
+const experiment = createRoute({ getParentRoute: () => root, path: '/lab/experiments/$experimentId', component: ExperimentPage });
+
 const insights = createRoute({
   getParentRoute: () => root,
   path: '/insights',
@@ -135,7 +138,7 @@ const insights = createRoute({
 
 const system = createRoute({ getParentRoute: () => root, path: '/system', component: SystemPage });
 
-const routeTree = root.addChildren([home, runs, launch, run, compare, models, model, curricula, curriculum, curriculumRun, design, designTab, designItem, lab, proposal, insights, system]);
+const routeTree = root.addChildren([home, runs, launch, run, compare, models, model, curricula, curriculum, curriculumRun, design, designTab, designItem, lab, proposal, experiment, insights, system]);
 
 export const router = createRouter({ routeTree, basepath: '/app' });
 

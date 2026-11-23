@@ -1,13 +1,14 @@
 # Self-improvement loop: experiments for every kind of change
 
-Status: **plan, not built**. Phase 2 of the in-app assistant work (phase 1, the
-chat panel and agent bridge in `agent/`, is done).
+Status: **phase 2a built** (the experiment engine for design arms, see
+Phases); the rest is a plan. Phase 2 of the in-app assistant work (phase 1,
+the chat panel and agent bridge in `agent/`, is done).
 
 ## Goal
 
 A loop that improves the lab with evidence rather than opinion:
 
-1. A change is proposed: by you, the in-app assistant, or the Mad Scientist.
+1. A change is proposed: by you, the in-app assistant, or SMART-E.
 2. It is built on a branch, or as a new design version.
 3. An experiment compares it with the current version (the control), and
    optionally with other variants, on metrics fixed before it runs.
@@ -30,13 +31,13 @@ recurring jobs.
 | Changes that may auto-apply | Reward, curriculum and experiment **design versions**, and **skills**. Metrics, robot code and UI changes are always proposed. |
 | GPU time for automated experiments | Only when the job queue is otherwise idle. Your jobs always go first. |
 | First build | The experiment engine with design and training arms, plus robot extension points. |
-| Model provider | Anthropic API (`ANTHROPIC_API_KEY`), as for the bridge and the Mad Scientist. No Cursor dependency. |
+| Model provider | Anthropic API (`ANTHROPIC_API_KEY`), as for the bridge and SMART-E. No Cursor dependency. |
 | Where code edits happen | A git worktree and branch per session, never the live checkout. |
 | How accepted code reaches `main` | As a GitHub pull request in the lab repo, `frenb/rl-robotlab` (`LAB_REPO`, see "Code changes become pull requests"). Nothing in git is changed on `main` directly. |
 
 ## What exists to build on
 
-- **The Mad Scientist** (`rl_agent/madscientist/`) has the proposal life cycle
+- **SMART-E** (`rl_agent/madscientist/`) has the proposal life cycle
   that runs the loop. A researcher writes proposals with `experiment_arms` and
   `success_criteria`, a judge scores them against a rubric, and the user
   decides through the dashboard Lab page or email. The orchestrator queues
@@ -64,7 +65,7 @@ flowchart TB
   subgraph Proposers
     You[You]
     Assistant[In-app assistant]
-    MS[Mad Scientist researcher]
+    MS[SMART-E researcher]
   end
   Proposers --> Change["Change<br/>(branch + commit, or design version)"]
   Change --> Experiment["Experiment<br/>control + arms, pre-registered plan"]
@@ -118,7 +119,7 @@ apply:   { actions: [...], revert: [...], applied_sha?, notified_at? }
 origin:  { by: user|assistant|madscientist, proposal_id?, session_id? }
 ```
 
-The Mad Scientist's `proposals` keep their research and judge role. An
+SMART-E's `proposals` keep their research and judge role. An
 approved proposal creates an experiment, and the experiment's outcome flows
 back into the proposal and its research notes.
 
@@ -234,7 +235,7 @@ pull request with the robot's folder, manifest and any shared-code changes.
 The pull request is the record of every code change the loop makes. A
 required check runs the tests and refuses changes to the forbidden paths (the
 experiment engine, the applier, the deploy watcher, secrets). Auto-applies send a
-notification (the Lab page and email, through the Mad Scientist's
+notification (the Lab page and email, through SMART-E's
 `email_bridge`) with the evidence and a revert link. Nothing restarts while a
 job is running.
 
@@ -294,6 +295,54 @@ Acceptance:
 - A guardrail regression blocks the apply.
 - Control reuse skips retraining when a matching run exists.
 
+**Built (Nov 22).** What exists and how it behaves:
+
+- `rl_agent/experiments/`: `model.py` (document shape, statuses, the run
+  fingerprint), `stats.py` (Welch interval and Holm, pure Python),
+  `decide.py` (effects, guardrails, verdict), `engine.py` (the state machine),
+  `store.py` (Mongo) and `service.py`, run as the `experiment-engine` compose
+  service on the curriculum runner's image. Tests: `test_experiments.py`
+  (stats, decisions, the full queue → eval → decide → accept → apply → revert
+  path, auto-apply, guardrail block, control reuse, cancel, failed seeds).
+- Kinds and robots: `kind: design` on mjlab robots (MicroDuck, OpenBeni). An
+  arm's change is any of `reward_design_id`, `experiment_design_id`,
+  `stage_settings`, `init_checkpoint`; design versions are frozen when the
+  experiment starts, and a run that trained on another version counts as a
+  failed seed.
+- Each arm × seed is a TRAIN job (`seed` 1..n, the same seeds in every arm)
+  and an EVAL of its checkpoint; the eval's `eval_results` are the sample. An
+  arm needs 2 finished seeds or the experiment fails.
+- Deciding: intervals at the Bonferroni level `1 - alpha / arms` with
+  Holm-adjusted p-values; an arm is a candidate when adjusted p < alpha, the
+  lower end clears `min_effect`, and every guardrail's mean worsening is
+  within `max_regression`. The best candidate is proposed, or applied when its
+  lower end also clears `auto_threshold`.
+- Idle priority: `priority: "idle"` jobs sort after every other job
+  (`job_queue.queue_order`), and wait 90 s after any job ends so the
+  curriculum runner and the engine can queue follow-ups first. A running idle
+  job is not preempted.
+- Control reuse: any arm whose fingerprint (robot, gym, task, budget, frozen
+  design versions, stage settings, warm start, eval options) and seed match
+  a finished experiment run reuses its TRAIN and EVAL. Not yet keyed on code
+  version (needs `code_ref`, phase 2b).
+- Applying a design arm writes the gym's `default_reward_design_id`,
+  `default_experiment_design_id`, `default_init_checkpoint` and the new
+  `default_stage_settings`, for whatever the arms varied, plus
+  `defaults_from`. The launch form preselects them and new mjlab TRAIN jobs
+  on that gym get the default stage settings (`use_gym_defaults: false`
+  opts out). Revert restores the recorded previous values, and refuses when
+  `defaults_from` shows a later change.
+- API: `GET/POST /api/v1/experiments`, `GET /api/v1/experiments/:id`,
+  `POST /api/v1/experiments/:id/action` (start, cancel, accept, reject,
+  revert, delete). MCP: the five tools above. App: Lab → Experiments, and
+  `/lab/experiments/<id>` with the plan, effect chart, arms with per-seed
+  values, guardrails, what was applied, and the jobs grid.
+
+Not yet: early stopping at budget checkpoints, per-robot thresholds under
+`robot.yaml` `experiments:`, auto-apply notifications (Lab page and email),
+car (SAC) arms, and a create form in the app (experiments are created from
+chat or the API).
+
 ### Phase 2b: robot extension points
 
 - Metric plugins, run status readers, UI panel slots and worker hooks, with
@@ -339,7 +388,7 @@ Acceptance:
 - A new metric is checked on stored evals and proposed with its evidence.
 - A UI change is compared on scripted tasks and proposed.
 
-### Phase 2f: connect the Mad Scientist
+### Phase 2f: connect SMART-E
 
 - Approved proposals create experiments; outcomes and verdicts feed research
   notes; the researcher can propose any kind of change, not just car settings.

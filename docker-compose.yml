@@ -339,6 +339,31 @@ services:
     networks:
       default:
 
+  # Runs experiments (rl_agent/experiments): queues each arm's idle-priority
+  # TRAIN and EVAL jobs, decides, and applies or reverts gym defaults. Same
+  # image as the curriculum runner (Mongo only, no GPU).
+  experiment-engine:
+    image: ${IMAGE_PREFIX:-}curriculum_runner:latest
+    command: ["python", "-m", "experiments.service"]
+    restart: unless-stopped
+    depends_on:
+      - mongo
+      - curriculum-runner
+    environment:
+      - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
+      - DATABASE_NAME=robotaxi
+    volumes:
+      - type: bind
+        source: ./rl_agent
+        target: /python_ws/src
+        read_only: true
+      - type: bind
+        source: ./robots
+        target: /robots
+        read_only: true
+    networks:
+      default:
+
   # See:
   #   docker/madscientist/Dockerfile            - container image
   #   docker/madscientist/entrypoint.sh         - boot + gating

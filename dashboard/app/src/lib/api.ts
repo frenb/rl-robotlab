@@ -136,7 +136,12 @@ export interface LaunchOptions {
   job_types: string[];
   courses: { value: string; label: string }[];
   model_types: string[];
-  gyms: (Option & { task_id: string | null; default_init_checkpoint: string | null })[];
+  gyms: (Option & {
+    task_id: string | null; default_init_checkpoint: string | null;
+    default_reward_design_id: string | null; default_experiment_design_id: string | null;
+    default_stage_settings: Record<string, number> | null;
+    defaults_from: { experiment_id: string | null; title: string | null; arm_label: string | null } | null;
+  })[];
   reward_designs: Option[];
   experiment_designs: (Option & { stages: number; demo_features: string[] })[];
   demos: { id: string; label: string; course: string | null }[];
@@ -991,6 +996,66 @@ export const labApi = {
     request<{ ok: true; updated_fields: string[] }>('PATCH', `/api/v1/lab/proposals/${id}`, undefined, { patch }),
 };
 
+export type ExperimentStatus = 'draft' | 'queued' | 'running' | 'analyzing' | 'rejected' | 'proposed' | 'applied'
+  | 'reverted' | 'failed' | 'cancelled' | 'cancel_requested' | 'apply_requested' | 'revert_requested';
+export type ExperimentAction = 'start' | 'cancel' | 'accept' | 'reject' | 'revert' | 'delete';
+
+export interface ExperimentChange {
+  reward_design_id?: string; experiment_design_id?: string;
+  stage_settings?: Record<string, number>; init_checkpoint?: string;
+}
+
+export interface ExperimentSummary {
+  id: string; title: string | null; robot: string | null; kind: string; status: ExperimentStatus;
+  hypothesis: string | null; gym_id: string | null; budget: number | null; seeds: number | null;
+  arms: (string | null)[]; primary_metric: string | null; direction: 'higher' | 'lower' | null;
+  slots: number; reused: number;
+  decision: { verdict: string | null; arm: number | null; reason: string | null; decided_by: string | null; at: string | null } | null;
+  error: string | null; waiting: string | null; origin: { by?: string } | null;
+  created_at: string | null; started_at: string | null; ended_at: string | null; updated_at: string | null;
+  actions: ExperimentAction[];
+}
+
+export interface ExperimentArmStats {
+  arm: number; label: string; n: number; mean: number | null; sd: number | null; min: number | null; max: number | null;
+  guardrails: Record<string, number | null>; seeds?: { seed: number; value: number | null }[];
+}
+
+export interface ExperimentEffect {
+  arm: number; label: string; delta: number | null; ci_low: number | null; ci_high: number | null;
+  p: number | null; p_adj: number | null; candidate: boolean; reason: string;
+}
+
+export interface ExperimentDetail extends ExperimentSummary {
+  control: { label: string; change: ExperimentChange };
+  arm_changes: { label: string; change: ExperimentChange }[];
+  plan: {
+    primary_metric: string; direction: 'higher' | 'lower'; min_effect: number; auto_threshold: number | null; alpha: number;
+    guardrails: { metric: string; max_regression: number; direction?: string }[]; eval: { fallen_probability?: number };
+  } | null;
+  resolved: (ExperimentChange & { reward_design_version?: number; experiment_design_version?: number; fingerprint: string })[] | null;
+  results: {
+    metric?: string; direction?: string; confidence?: number; alpha?: number;
+    per_arm?: ExperimentArmStats[]; effects?: ExperimentEffect[];
+    guardrails?: { arm: number; label: string; checks: { metric: string; control: number | null; arm: number | null;
+      regression: number | null; max_regression: number; passed: boolean; reason?: string }[] }[];
+    seeds?: { arm: number; seed: number; train_job_id: string; eval_job_id?: string; reused: boolean; error?: string }[];
+  } | null;
+  apply: { by: string; arm: number; actions: { type: string; gym_id: string; fields: Record<string, unknown> }[];
+    revert: { type: string; gym_id: string; fields: Record<string, unknown> }[]; applied_at?: string; reverted_at?: string } | null;
+  jobs: { arm: number; seed: number; role: 'train' | 'eval'; job_id: string; reused_from: string | null; job: Run | null }[];
+  gym: { id: string; name: string | null; task_id: string | null; defaults_from: { experiment_id?: string; title?: string; arm_label?: string } | null;
+    default_stage_settings: Record<string, number> | null } | null;
+}
+
+export const experimentsApi = {
+  list: (q: { robot?: string; status?: string; limit?: number }) =>
+    get<{ items: ExperimentSummary[]; counts: Record<string, number> }>('/experiments', { ...q }),
+  get: (id: string) => get<ExperimentDetail>(`/experiments/${id}`),
+  act: (id: string, action: ExperimentAction, opts: { arm?: number; reason?: string } = {}) =>
+    post<{ ok: true; status?: ExperimentStatus; deleted?: boolean }>(`/experiments/${id}/action`, { action, ...opts }),
+};
+
 export interface SystemStatus {
   dashboard: { started_at: string; node: string; pid: number };
   mongo: { ok: true; ping_ms: number; data_bytes: number | null; storage_bytes: number | null; index_bytes: number | null; collections: { name: string; count: number | null }[] }
@@ -1028,6 +1093,8 @@ export const keys = {
   labProposals: (q: object) => ['lab', 'proposals', q] as const,
   labProposal: (id: string) => ['lab', 'proposal', id] as const,
   labActivity: (q: object) => ['lab', 'activity', q] as const,
+  experiments: (q: object) => ['lab', 'experiments', q] as const,
+  experiment: (id: string) => ['lab', 'experiment', id] as const,
   robots: ['robots'] as const,
   runs: (q: RunQuery) => ['runs', q] as const,
   allRuns: ['runs'] as const,

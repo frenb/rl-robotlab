@@ -94,7 +94,7 @@ export async function applyRunAction(db: any, id: string, action: string, opts: 
   throw new HttpError(400, `action must be one of ${RUN_ACTIONS.join(', ')}`);
 }
 
-function capabilities(robot: any) {
+export function capabilities(robot: any) {
   const block = (robot && robot.curriculum) || {};
   const out: any = { ...CURRICULUM_DEFAULTS, ...block };
   // Specs that aren't objects come from a manifest the parser misread; drop them rather than mislabel.

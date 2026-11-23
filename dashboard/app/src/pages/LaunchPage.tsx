@@ -29,20 +29,31 @@ const MJLAB_HINTS: Record<string, string> = {
   VIDEO: 'Renders evenly spaced checkpoints of the run that produced this model into one progression video.',
 };
 
+const has = (list: { id: string }[], id: string | null | undefined) => (id && list.some((x) => x.id === id) ? id : undefined);
+
+/** What picking a gym presets: its default designs (the robot's otherwise) and, for mjlab, its warm start. */
+function gymPresets(o: LaunchOptions, gymId: string | undefined): Partial<LaunchSpec> {
+  const g = o.gyms.find((x) => x.id === gymId);
+  const out: Partial<LaunchSpec> = {
+    reward_design_id: has(o.reward_designs, g?.default_reward_design_id) ?? has(o.reward_designs, o.defaults.reward_design_id),
+    experiment_design_id: has(o.experiment_designs, g?.default_experiment_design_id)
+      ?? has(o.experiment_designs, o.defaults.experiment_design_id),
+  };
+  if (o.engine !== 'car') out.init_checkpoint = g?.default_init_checkpoint ?? undefined;
+  return out;
+}
+
 function blankSpec(o: LaunchOptions): LaunchSpec {
-  const has = (list: { id: string }[], id: string | null) => (id && list.some((x) => x.id === id) ? id : undefined);
   const gymId = has(o.gyms, o.defaults.gym_id);
   const spec: LaunchSpec = {
     robot: o.robot,
     job_type: 'TRAIN',
     gym_id: gymId,
-    reward_design_id: has(o.reward_designs, o.defaults.reward_design_id),
-    experiment_design_id: has(o.experiment_designs, o.defaults.experiment_design_id),
+    ...gymPresets(o, gymId),
     video: true,
     progress_video: true,
   };
   if (o.engine === 'car') spec.model_type = 'SacAgent';
-  else spec.init_checkpoint = o.gyms.find((g) => g.id === gymId)?.default_init_checkpoint ?? undefined;
   return spec;
 }
 
@@ -277,12 +288,18 @@ function LaunchForm({ options: o, initial, source, onTemplate, onBlank }: {
             </Field>
             {(car || jt === 'TRAIN') && (
               <Field label={car ? 'Gym' : (robotInfo?.course_label || 'Task')} error={err('gym_id')}
-                hint={car ? 'The Unity build the clients load. Blank keeps the current one.' : gym?.task_id ?? undefined}>
+                hint={car ? 'The Unity build the clients load. Blank keeps the current one.'
+                  : [gym?.task_id, gym?.default_stage_settings && Object.keys(gym.default_stage_settings).length
+                    ? `stage settings ${Object.entries(gym.default_stage_settings).map(([k, v]) => `${k}=${v}`).join(', ')}`
+                      + (gym.defaults_from?.title ? ` (from experiment "${gym.defaults_from.title}")` : '')
+                    : null].filter(Boolean).join(' · ') || undefined}>
                 <Select
                   value={spec.gym_id ?? ''}
                   onChange={(e) => {
-                    const g = o.gyms.find((x) => x.id === e.target.value);
-                    setSpec((s) => ({ ...s, gym_id: e.target.value || undefined, ...(car ? {} : { init_checkpoint: g?.default_init_checkpoint ?? undefined }) }));
+                    const gymId = e.target.value || undefined;
+                    const presets = gymPresets(o, gymId);
+                    setSpec((s) => ({ ...s, gym_id: gymId,
+                      ...(s.carry ? (car ? {} : { init_checkpoint: presets.init_checkpoint }) : presets) }));
                   }}
                 >
                   <option value="">{car ? 'Current gym' : 'Pick a task'}</option>

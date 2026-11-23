@@ -17,6 +17,7 @@ import {
 } from './runs';
 import { anyId, escapeRegex, HttpError, idFilter, intParam, list, route, withObjectIds } from './http';
 import { mountCurricula } from './curricula';
+import { mountExperiments } from './experiments';
 import { mountDesigns } from './designs';
 import { mountLab } from './lab';
 import { mountInsights } from './weakness';
@@ -93,7 +94,7 @@ export function createApiV1(ctx: Context): express.Router {
   };
 
   const queuedPositions = async () => positions(
-    await db().collection('jobs').find({ status: 'NOT_STARTED' }, { projection: { create_date: 1 } }).toArray());
+    await db().collection('jobs').find({ status: 'NOT_STARTED' }, { projection: { create_date: 1, priority: 1 } }).toArray());
 
   api.get('/robots', route(async () => ({
     robots: ctx.robots().map((r) => ({
@@ -255,7 +256,9 @@ export function createApiV1(ctx: Context): express.Router {
     const mine = ownedBy(robotId);
     const active = { archived: { $ne: true } };
     const [gyms, rewards, experiments, demos, models, recent] = await Promise.all([
-      d.collection('gyms').find(active, { projection: { name: 1, robot: 1, task_id: 1, default_init_checkpoint: 1 } }).toArray(),
+      d.collection('gyms').find(active, { projection: {
+        name: 1, robot: 1, task_id: 1, default_init_checkpoint: 1, default_reward_design_id: 1,
+        default_experiment_design_id: 1, default_stage_settings: 1, defaults_from: 1 } }).toArray(),
       d.collection('reward_designs').find(active, { projection: { name: 1, robot: 1, version: 1, source_design: 1 } }).toArray(),
       d.collection('experiment_designs').find(active).toArray(),
       mjlab ? Promise.resolve([]) : d.collection('demos').find(active).toArray(),
@@ -287,6 +290,13 @@ export function createApiV1(ctx: Context): express.Router {
       gyms: gyms.filter(mine).sort(byName('')).map((g: any) => ({
         id: String(g._id), name: g.name || String(g._id), task_id: g.task_id || null,
         default_init_checkpoint: g.default_init_checkpoint || null,
+        default_reward_design_id: g.default_reward_design_id ? String(g.default_reward_design_id) : null,
+        default_experiment_design_id: g.default_experiment_design_id ? String(g.default_experiment_design_id) : null,
+        default_stage_settings: g.default_stage_settings || null,
+        defaults_from: g.defaults_from ? {
+          experiment_id: g.defaults_from.experiment_id || null, title: g.defaults_from.title || null,
+          arm_label: g.defaults_from.arm_label || null,
+        } : null,
       })),
       reward_designs: rewards.filter(mine).sort(byName(rewardPin)).map(design),
       experiment_designs: experiments.filter(mine).sort(byName(pinned.experiment)).map((e: any) => ({
@@ -707,6 +717,7 @@ export function createApiV1(ctx: Context): express.Router {
   }));
 
   mountCurricula(api, ctx, db);
+  mountExperiments(api, ctx, db);
   mountDesigns(api, ctx, db);
   mountLab(api, ctx, db);
   mountInsights(api, ctx, db);

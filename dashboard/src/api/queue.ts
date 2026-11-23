@@ -44,6 +44,12 @@ export function queuedAt(job: any): number {
   return /^[0-9a-f]{24}$/i.test(id) ? parseInt(id.slice(0, 8), 16) * 1000 : 0;
 }
 
+/** Queue order, as rl_agent/job_queue.py queue_order: idle-priority jobs after all others. */
+export function byQueueOrder(a: any, b: any): number {
+  const idle = (j: any) => (j && j.priority === 'idle' ? 1 : 0);
+  return idle(a) - idle(b) || queuedAt(a) - queuedAt(b);
+}
+
 export async function queuePaused(db: any): Promise<boolean> {
   const doc = await db.collection('queue_control').findOne({ _id: 'singleton' });
   return !!(doc && doc.paused);
@@ -79,8 +85,7 @@ export async function queueState(ctx: Context) {
     ).toArray(),
     db.collection('workers').find({}).toArray(),
   ]);
-  const queued = active.filter((j: any) => j.status === 'NOT_STARTED')
-    .sort((a: any, b: any) => queuedAt(a) - queuedAt(b));
+  const queued = active.filter((j: any) => j.status === 'NOT_STARTED').sort(byQueueOrder);
   const now = Date.now();
   return {
     paused,
@@ -101,6 +106,6 @@ export async function queueState(ctx: Context) {
 /** Queue position (1 = next) of each queued job id. */
 export function positions(queued: any[]): { [id: string]: number } {
   const out: { [id: string]: number } = {};
-  queued.slice().sort((a, b) => queuedAt(a) - queuedAt(b)).forEach((j, i) => { out[String(j._id)] = i + 1; });
+  queued.slice().sort(byQueueOrder).forEach((j, i) => { out[String(j._id)] = i + 1; });
   return out;
 }

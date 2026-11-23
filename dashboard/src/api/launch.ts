@@ -78,6 +78,8 @@ export interface LaunchSpec {
   save_interval?: number | null;
   /** Warm start: a model_<N>.pt path. */
   init_checkpoint?: string;
+  /** mjlab TRAIN: false skips the task's default stage settings (set by an applied experiment). */
+  use_gym_defaults?: boolean;
   /** EVAL / EXPORT / VIDEO: the models row to act on. */
   model_id?: string;
   eval_num_envs?: number | null;
@@ -261,6 +263,14 @@ async function buildMjlab(spec: LaunchSpec, robot: string, doc: any, cat: Catalo
     doc.video = spec.video !== false;
     doc.progress_video = spec.progress_video !== false;
     copyCarry(doc, spec.carry, MJLAB_CARRY);
+    const stageDefaults = gym && gym.default_stage_settings;
+    if (stageDefaults && Object.keys(stageDefaults).length && doc.stage_settings === undefined
+        && spec.use_gym_defaults !== false) {
+      doc.stage_settings = { ...stageDefaults };
+      const from = gym.defaults_from && gym.defaults_from.title ? ` (from experiment "${gym.defaults_from.title}")` : '';
+      c.warnings.push(`Uses the task's default stage settings${from}: `
+        + Object.keys(stageDefaults).map((k) => `${k}=${stageDefaults[k]}`).join(', ') + '.');
+    }
     return {};
   }
   const modelId = str(spec.model_id);

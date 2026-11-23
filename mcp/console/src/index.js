@@ -17,6 +17,7 @@ import * as weakness from './tools/weakness.js';
 import * as unity from './tools/unity.js';
 import * as curricula from './tools/curricula.js';
 import * as media from './tools/media.js';
+import * as experiments from './tools/experiments.js';
 
 export function createServer() {
   const server = new McpServer(
@@ -30,12 +31,16 @@ export function createServer() {
         + 'Ids may be given in full or as the last 8 characters the dashboard shows; designs and gyms also by name. '
         + 'Curricula chain training stages as jobs (one TRAIN job per stage, gated by an EVAL job); see '
         + 'get_curriculum_capabilities for which robots support them. '
+        + 'Experiments (create_experiment) compare a control with arms over several seeds at idle priority and '
+        + 'propose, apply or reject the change on a confidence interval. '
         + 'Creating training jobs: pass only the settings the user gave. create_job answers needs_decision when the expert '
         + 'demos, iterations, reward design or experiment design are open or ambiguous; ask the user those questions, '
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media]) group.register(server);
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments]) {
+    group.register(server);
+  }
   return server;
 }
 

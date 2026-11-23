@@ -5,12 +5,13 @@ import { useState } from 'react';
 import {
   agentLabel, criterionText, deltaText, eventText, JobsBar, OutcomeBadge, PROPOSAL_STATUS, ProposalStatusBadge, usd, VerdictBadge,
 } from '../components/lab/LabBits';
+import { ExperimentList } from '../components/lab/Experiments';
 import { DecisionPanel } from '../components/lab/ProposalActions';
 import { Badge, Card, Empty, Input, Select, Spinner } from '../components/ui';
-import { keys, labApi, type LabSummary, type Proposal, type ProposalGroup, type ProposalStatus } from '../lib/api';
+import { experimentsApi, keys, labApi, type LabSummary, type Proposal, type ProposalGroup, type ProposalStatus } from '../lib/api';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
 
-export const LAB_TABS = ['pending', 'in_flight', 'outcomes', 'all', 'activity'] as const;
+export const LAB_TABS = ['pending', 'in_flight', 'outcomes', 'all', 'experiments', 'activity'] as const;
 export type LabTab = (typeof LAB_TABS)[number];
 export interface LabSearch { tab?: LabTab; status?: string; q?: string; page?: number; agent?: string }
 
@@ -19,13 +20,19 @@ const PAGE = 25;
 const ACTIVITY_PAGE = 30;
 
 const TAB_LABEL: Record<LabTab, string> = {
-  pending: 'Awaiting you', in_flight: 'In flight', outcomes: 'Outcomes', all: 'All proposals', activity: 'Activity',
+  pending: 'Awaiting you', in_flight: 'In flight', outcomes: 'Outcomes', all: 'All proposals', experiments: 'Experiments',
+  activity: 'Activity',
 };
 
 export function LabPage() {
   const search = useSearch({ strict: false }) as LabSearch;
   const summary = useQuery({ queryKey: keys.labSummary, queryFn: labApi.summary, refetchInterval: POLL_MS });
   const groups = summary.data?.groups;
+  const experiments = useQuery({
+    queryKey: keys.experiments({ status: 'proposed', count: true }), queryFn: () => experimentsApi.list({ status: 'proposed', limit: 1 }),
+    refetchInterval: 30_000,
+  });
+  const proposedExperiments = experiments.data?.counts.proposed;
   const tab: LabTab = search.tab ?? (groups && !groups.pending ? (groups.in_flight ? 'in_flight' : 'outcomes') : 'pending');
 
   return (
@@ -41,7 +48,7 @@ export function LabPage() {
 
       <nav className="-mb-2 flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]">
         {LAB_TABS.map((t) => {
-          const n = t === 'all' || t === 'activity' ? null : groups?.[t as ProposalGroup];
+          const n = t === 'all' || t === 'activity' ? null : t === 'experiments' ? proposedExperiments : groups?.[t as ProposalGroup];
           return (
             <Link key={t} to="/lab" search={{ tab: t }}
               className={cn('-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-sm transition-colors',
@@ -55,7 +62,8 @@ export function LabPage() {
 
       {tab === 'pending' ? <PendingList />
         : tab === 'activity' ? <ActivityFeed search={search} />
-          : <ProposalTable tab={tab} search={search} />}
+          : tab === 'experiments' ? <ExperimentList />
+            : <ProposalTable tab={tab} search={search} />}
     </div>
   );
 }
