@@ -10,7 +10,8 @@ import { HeadlineChart, MetricsTab } from '../components/run/MetricsTab';
 import { RunActions } from '../components/run/RunActions';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Badge, Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
-import { api, keys, type CurriculumRunInfo, type JumpStatus, type Run } from '../lib/api';
+import { api, keys, type CurriculumRunInfo, type Run } from '../lib/api';
+import { robotUi } from '../robots';
 import { cn, formatNumber, runDuration, shortId } from '../lib/utils';
 
 export const RUN_TABS = ['overview', 'metrics', 'media', 'logs', 'config'] as const;
@@ -58,41 +59,7 @@ function Detail({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-const JUMP_REASONS: Record<string, string> = {
-  recovery_gate: 'recovery check passed',
-  update_limit: 'update limit reached',
-};
-
-function JumpTraining({ jump }: { jump: JumpStatus }) {
-  if (jump.enabled) {
-    const why = jump.reason ? JUMP_REASONS[jump.reason] ?? jump.reason : null;
-    return (
-      <span>
-        <Badge tone="green">On</Badge> since update {formatNumber(jump.since_update, 0)}
-        {why && <span className="text-muted-foreground"> ({why})</span>}
-      </span>
-    );
-  }
-  const c = jump.last_check;
-  if (!c) return <span className="text-muted-foreground">Not on yet</span>;
-  return (
-    <div className="space-y-1">
-      <div>
-        <Badge tone="amber">Not on yet</Badge>{' '}
-        <span className="text-muted-foreground">
-          recovery check at update {formatNumber(c.update, 0)} {c.passed ? `passed (${c.consecutive_passes ?? 1} in a row)` : 'failed'}
-        </span>
-      </div>
-      {c.failing.length > 0 && (
-        <div className="text-xs text-muted-foreground">
-          Below the pass mark: {c.failing.map((f) => `${f.name.replace(/_/g, ' ')} ${f.success_rate != null ? `${Math.round(f.success_rate * 100)}%` : '?'}`).join(', ')}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Overview({ run, job, jump }: { run: Run; job: Record<string, unknown>; jump: JumpStatus | null }) {
+function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>; status: Record<string, unknown> | null }) {
   const fullError = (job.error || job.eval_error) as string | undefined;
   return (
     <div className="flex flex-col gap-6">
@@ -139,7 +106,7 @@ function Overview({ run, job, jump }: { run: Run; job: Record<string, unknown>; 
             label="Curriculum"
             value={run.curriculum_name && `${run.curriculum_name}${run.curriculum_stage_name ? ` · ${run.curriculum_stage_name}` : ''}`}
           />
-          {jump && <Detail label="Jump training" value={<JumpTraining jump={jump} />} />}
+          {robotUi(run.robot).runDetails?.map((d) => <Detail key={d.label} label={d.label} value={d.render(status, run)} />)}
           <Detail label="Created" value={run.created_at && new Date(run.created_at).toLocaleString()} />
           <Detail label="Ended" value={run.ended_at && new Date(run.ended_at).toLocaleString()} />
         </dl>
@@ -297,7 +264,7 @@ export function RunPage() {
         ))}
       </div>
 
-      {tab === 'overview' && <Overview run={run} job={job} jump={data.jump ?? null} />}
+      {tab === 'overview' && <Overview run={run} job={job} status={data.robot_status ?? null} />}
       {tab === 'metrics' && <MetricsTab run={run} />}
       {tab === 'media' && <MediaTab run={run} />}
       {tab === 'logs' && <LogsTab run={run} />}

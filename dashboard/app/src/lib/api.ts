@@ -63,23 +63,11 @@ export interface CurriculumRunInfo {
   error: string | null;
 }
 
-/** OpenBeni's own switch into jump training, read from the run folder. */
-export interface JumpStatus {
-  enabled: boolean;
-  since_update: number | null;
-  reason: string | null;
-  last_check: {
-    update: number;
-    passed: boolean;
-    consecutive_passes: number | null;
-    failing: { name: string; success_rate: number | null }[];
-  } | null;
-}
-
 export interface RunDetail {
   run: Run;
   curriculum_run: CurriculumRunInfo | null;
-  jump?: JumpStatus | null;
+  /** From the run's robot's server reader (dashboard/src/robots), shown by its run-page rows (app/src/robots). */
+  robot_status?: Record<string, unknown> | null;
   job: Record<string, unknown>;
 }
 

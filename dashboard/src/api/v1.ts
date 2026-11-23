@@ -13,8 +13,10 @@ import {
 } from './models';
 import { ACTIONS, DELETABLE, positions, queueState, setQueuePaused } from './queue';
 import {
-  CAR, Context, eventSources, isMjlab, jumpStatus, localPath, logFile, media, mediaUrl, robotFilter, summarize, SUMMARY_PROJECTION,
+  CAR, Context, eventSources, isMjlab, localPath, localRunDirs, logFile, media, mediaUrl, robotFilter, robotOf, summarize,
+  SUMMARY_PROJECTION,
 } from './runs';
+import { runStatus } from '../robots';
 import { anyId, escapeRegex, HttpError, idFilter, intParam, list, route, withObjectIds } from './http';
 import { mountCurricula } from './curricula';
 import { mountExperiments } from './experiments';
@@ -175,7 +177,7 @@ export function createApiV1(ctx: Context): express.Router {
     return {
       run: { ...summarize(ctx, job), queue_position: queue[String(job._id)] || null },
       curriculum_run: curriculumRun,
-      jump: isMjlab(ctx, (job.robot as string) || CAR) ? jumpStatus(ctx, job) : null,
+      robot_status: isMjlab(ctx, robotOf(job)) ? runStatus(robotOf(job), localRunDirs(ctx, job), job) : null,
       job,
     };
   }));
