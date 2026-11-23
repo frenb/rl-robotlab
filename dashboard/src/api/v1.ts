@@ -256,7 +256,7 @@ export function createApiV1(ctx: Context): express.Router {
     const active = { archived: { $ne: true } };
     const [gyms, rewards, experiments, demos, models, recent] = await Promise.all([
       d.collection('gyms').find(active, { projection: { name: 1, robot: 1, task_id: 1, default_init_checkpoint: 1 } }).toArray(),
-      d.collection('reward_designs').find(active, { projection: { name: 1, robot: 1, version: 1 } }).toArray(),
+      d.collection('reward_designs').find(active, { projection: { name: 1, robot: 1, version: 1, source_design: 1 } }).toArray(),
       d.collection('experiment_designs').find(active).toArray(),
       mjlab ? Promise.resolve([]) : d.collection('demos').find(active).toArray(),
       d.collection('models').find(mjlab ? { robot: robotId } : { robot: { $in: [null, CAR] } }, {
@@ -269,6 +269,9 @@ export function createApiV1(ctx: Context): express.Router {
       ).sort({ create_date: -1, _id: -1 }).limit(TEMPLATE_RUNS).toArray(),
     ]);
     const pinned = PINNED_DESIGNS[robotId] || { reward: '', experiment: '' };
+    // A seeded design replaced by a reward spec pins the spec's published design instead.
+    const rewardPin = rewards.some((x: any) => String(x._id) === pinned.reward) ? pinned.reward
+      : String((rewards.find((x: any) => x.source_design === pinned.reward && mine(x)) || { _id: pinned.reward })._id);
     const byName = (pin: string) => (a: any, b: any) => {
       if (String(a._id) === pin) return -1;
       if (String(b._id) === pin) return 1;
@@ -285,7 +288,7 @@ export function createApiV1(ctx: Context): express.Router {
         id: String(g._id), name: g.name || String(g._id), task_id: g.task_id || null,
         default_init_checkpoint: g.default_init_checkpoint || null,
       })),
-      reward_designs: rewards.filter(mine).sort(byName(pinned.reward)).map(design),
+      reward_designs: rewards.filter(mine).sort(byName(rewardPin)).map(design),
       experiment_designs: experiments.filter(mine).sort(byName(pinned.experiment)).map((e: any) => ({
         ...design(e),
         stages: Array.isArray(e.curriculum_stages) ? e.curriculum_stages.length : 0,

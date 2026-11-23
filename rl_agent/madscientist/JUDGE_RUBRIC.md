@@ -5,10 +5,10 @@
 | **Version** | 1 |
 | **Effective from** | 2026-05-25 |
 | **Authored by** | `deep_research_initial` (Claude Opus 4.7, grounded in the citations in §8) |
-| **Applies to** | The MadScientist agent's experiment proposals stored in `db.proposals` |
+| **Applies to** | The SMART-E agent's experiment proposals stored in `db.proposals` |
 | **Consumer** | `rl_agent/madscientist/judge.py` (Phase 1; not yet shipped) |
 
-This is the source-of-truth rubric the Judge worker uses to score MadScientist proposals before they reach the operator's inbox. The rubric is intentionally **general-purpose for any RL + behavior-cloning + autonomous-driving research proposal** — the axes apply to a Procgen ablation, a CARLA driving paper, or this codebase's robotaxi runs alike. A short appendix in §6 maps each axis to specific fields in our `experiment_designs` schema, `reward_designs` Python signature, and Mongo collections, so the Judge can mechanically cross-check feasibility without re-reading the trainer.
+This is the source-of-truth rubric the Judge worker uses to score SMART-E proposals before they reach the operator's inbox. The rubric is intentionally **general-purpose for any RL + behavior-cloning + autonomous-driving research proposal** — the axes apply to a Procgen ablation, a CARLA driving paper, or this codebase's robotaxi runs alike. A short appendix in §6 maps each axis to specific fields in our `experiment_designs` schema, `reward_designs` Python signature, and Mongo collections, so the Judge can mechanically cross-check feasibility without re-reading the trainer.
 
 The rubric is **versioned**: each material edit increments the integer in the front-matter, and `judge_rubric_history` records every snapshot (so a 2027-Q2 proposal's review is still interpretable against the rubric that produced it, even if we've rewritten the axes since). The `seed.py` script reads this file and upserts the current version into `db.judge_rubric_history` on every container start.
 
@@ -24,7 +24,7 @@ The Judge does three things, in order:
 
 **The Judge is independent, not adversarial.** Its job is to surface concerns to the operator, not to replace them. A `weak_accept` plus a substantive list of `concerns` is more useful than a `strong_accept` that hides the trade-offs. The Judge should err toward including strengths AND concerns even on its strongest verdicts.
 
-**The Judge is conservative on novelty and feasibility.** It is much cheaper for the operator to skip a borderline proposal and have the MadScientist re-pitch later than to chase a half-baked one through implementation and training. When in doubt, lean toward `weak_reject` with concrete suggested revisions.
+**The Judge is conservative on novelty and feasibility.** It is much cheaper for the operator to skip a borderline proposal and have SMART-E re-pitch later than to chase a half-baked one through implementation and training. When in doubt, lean toward `weak_reject` with concrete suggested revisions.
 
 **The Judge does NOT make the final decision.** Every proposal — regardless of verdict — is forwarded to the operator's email for the actual approve/reject. The Judge's verdict is a signal, not a gate.
 
@@ -36,15 +36,15 @@ These are deterministic. Any **single** failure triggers `status="rejected"` wit
 
 | # | Check | Why |
 |---|---|---|
-| A | Every entry in `proposal.source_papers` must resolve to a live arxiv URL (`https://arxiv.org/abs/<id>`) returning 200. | Hallucinated citations are the most common MadScientist failure mode. Verify before scoring. |
+| A | Every entry in `proposal.source_papers` must resolve to a live arxiv URL (`https://arxiv.org/abs/<id>`) returning 200. | Hallucinated citations are the most common SMART-E failure mode. Verify before scoring. |
 | B | `proposal.hypothesis` and `proposal.success_criteria.primary` are both non-empty strings. | Can't score a proposal that doesn't specify what success means. |
 | C | `proposal.experiment_arms` contains at least 2 arms, AND exactly one of them has `name="base"`. | No control = no comparison. |
 | D | `proposal.n_seeds_per_arm * len(experiment_arms) * proposal.num_iterations_per_seed * 0.5s/iter` (wall-time estimate) fits inside the remaining monthly budget. | Cost containment; protects the $250/mo cap. |
 | E | Every `experiment_arms[*].experiment_design_fields` key maps to a real key in `experiment_designs.SCHEMA` (in this repo). Same for `reward_design_fields` — must match the function names `reward_standard` / `reward_success` / `reward_failure`. | Field-name typos would silently no-op in the trainer; better to catch here. |
-| F | No proposal modifies safety-critical code paths flagged in §6.4 (the emergency pause handler, the SIGTERM hook, etc.). | The MadScientist's Cursor agent must NEVER edit these. |
+| F | No proposal modifies safety-critical code paths flagged in §6.4 (the emergency pause handler, the SIGTERM hook, etc.). | SMART-E's Cursor agent must NEVER edit these. |
 | G | If `proposal.experiment_arms` includes any arm with `reward_design_fields`, the proposal also identifies at least one **reward-invariant secondary metric** (avg_goals_per_episode, avg_speed, avg_episode_length, or avg_steering_angle_ratio). | Goodhart protection at the schema level: any reward-design experiment must be checkable against a metric the reward can't directly inflate. |
 
-A proposal that fails A-G is not necessarily a *bad* idea, but it isn't review-ready. The Judge writes the failed check into `judge_review.concerns[0]` so the MadScientist can re-draft if it wants.
+A proposal that fails A-G is not necessarily a *bad* idea, but it isn't review-ready. The Judge writes the failed check into `judge_review.concerns[0]` so SMART-E can re-draft if it wants.
 
 ---
 
@@ -88,7 +88,7 @@ A `2` is fine for the first proposals of a new project — establishing baseline
 
 | Score | Anchor |
 |---|---|
-| **5** | Resolves an open question that bottlenecks several plausible future proposals. The MadScientist's next 2-3 cycles would be substantively different depending on the outcome. |
+| **5** | Resolves an open question that bottlenecks several plausible future proposals. SMART-E's next 2-3 cycles would be substantively different depending on the outcome. |
 | **4** | Closes off a hypothesis class (e.g., "demo-protected replay doesn't help under our current reward shape") OR establishes a strong new direction. |
 | **3** | Provides incremental evidence for/against a hypothesis already supported by adjacent results. |
 | **2** | Confirms a result already established in the literature, with marginal value-add for this project. |
@@ -108,7 +108,7 @@ A `2` is fine for the first proposals of a new project — establishing baseline
 | **1** | Single seed per arm. |
 | **0** | No control arm at all (zeroes out by check C in §2, but listed here for completeness). |
 
-**Note on seeds.** The Patterson-White cookbook (2023) gives 3-5 seeds as the minimum for "exploration / research", 5-10 for "publication-quality claims." Since MadScientist proposals are research-budget-bounded, the Judge accepts 3 as floor but rewards 5+.
+**Note on seeds.** The Patterson-White cookbook (2023) gives 3-5 seeds as the minimum for "exploration / research", 5-10 for "publication-quality claims." Since SMART-E proposals are research-budget-bounded, the Judge accepts 3 as floor but rewards 5+.
 
 ### 3.5 Goodhart resistance
 
@@ -229,7 +229,7 @@ The Judge must emit exactly this JSON object (no surrounding markdown, no commen
 * `axes_skipped` lists axis keys that received `N/A` (currently only `paper_faithfulness`).
 * `pre_rubric_check_failures` is empty for proposals that passed §2 and contains the check letter(s) (e.g., `["A", "G"]`) for proposals that didn't (in which case `overall="reject"` and `scores` keys are all `0`).
 * The Judge is encouraged to write **2–4 strengths** and **2–5 concerns**. Empty lists indicate the Judge isn't doing its job; the Judge must list at least one of each unless the verdict is `strong_accept` (in which case `concerns` may be empty).
-* `suggested_revisions` is the most actionable output — concrete edits the MadScientist could make to nudge the proposal toward acceptance. Empty for `strong_accept` / `accept`; required for `weak_*` / `reject` verdicts.
+* `suggested_revisions` is the most actionable output — concrete edits SMART-E could make to nudge the proposal toward acceptance. Empty for `strong_accept` / `accept`; required for `weak_*` / `reject` verdicts.
 
 ---
 
@@ -298,7 +298,7 @@ Pre-rubric check F fails if the proposal's `code_changes_summary` mentions edits
 * `docker/ros_server/ROS/src/virtual_endpoint/src/virtual_endpoint/virtual.py` (server-side gRPC config)
 * Anything under `dashboard/` (the dashboard is human-maintained for now)
 
-A proposal that needs any of these as scaffolding to test a hypothesis is **valid** but is too large for the MadScientist's autonomous flow. The Judge rejects with a `concerns` entry suggesting the operator implement the scaffolding manually first.
+A proposal that needs any of these as scaffolding to test a hypothesis is **valid** but is too large for SMART-E's autonomous flow. The Judge rejects with a `concerns` entry suggesting the operator implement the scaffolding manually first.
 
 ---
 
@@ -321,7 +321,7 @@ When the rubric is next revised, the new sources go here too — chronologically
 ## 8. Versioning policy
 
 * Each material edit to this file bumps the integer in the front-matter `Version` row.
-* The MadScientist agent's `seed.py` reads this file on every container start; if the file's content hash differs from `db.judge_rubric_history.find_one(sort=[("version", -1)]).rubric_markdown`, a new `JudgeRubricVersion` document is inserted with `version = max_existing + 1`, `effective_from = now`, and `authored_by = <whoever made the edit, defaulted to "operator_manual">`.
+* The SMART-E agent's `seed.py` reads this file on every container start; if the file's content hash differs from `db.judge_rubric_history.find_one(sort=[("version", -1)]).rubric_markdown`, a new `JudgeRubricVersion` document is inserted with `version = max_existing + 1`, `effective_from = now`, and `authored_by = <whoever made the edit, defaulted to "operator_manual">`.
 * The Judge worker stamps `judge_review.rubric_version` on every review with the version it applied. Old reviews remain interpretable.
 * **Material** edits include: adding/removing an axis, changing an anchor's score threshold, changing the verdict-mapping formula, changing pre-rubric checks A-G.
 * **Non-material** edits (typos, prose clarifications, link updates) do not bump version.

@@ -3,7 +3,7 @@ import { cn, formatNumber } from '../../lib/utils';
 import { Badge, type Tone } from '../ui';
 
 export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone; about: string }> = {
-  pending_judge: { label: 'Judging', tone: 'neutral', about: 'The judge is reviewing the draft' },
+  pending_judge: { label: 'Judging', tone: 'neutral', about: 'JUDG-E is reviewing the draft' },
   pending_user: { label: 'Awaiting you', tone: 'violet', about: 'Judged; waiting for your decision' },
   deferred: { label: 'Deferred', tone: 'amber', about: 'Set aside; still takes a decision' },
   approved: { label: 'Approved', tone: 'blue', about: 'The orchestrator picks it up next' },
@@ -12,7 +12,7 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone
   training: { label: 'Training', tone: 'blue', about: 'Its runs are queued or training' },
   done: { label: 'Done', tone: 'green', about: 'Runs finished and the outcome is in' },
   failed: { label: 'Failed', tone: 'red', about: 'Implementation or every run failed' },
-  rejected: { label: 'Rejected', tone: 'neutral', about: 'Rejected by you or the judge' },
+  rejected: { label: 'Rejected', tone: 'neutral', about: 'Rejected by you or JUDG-E' },
   cancelled: { label: 'Cancelled', tone: 'neutral', about: 'Cancelled' },
 };
 
@@ -39,7 +39,7 @@ export function VerdictBadge({ verdict, score }: { verdict: JudgeVerdict | null;
   const v = VERDICT[verdict] ?? { label: verdict, tone: 'neutral' as Tone };
   return (
     <Badge tone={v.tone} className="whitespace-nowrap">
-      Judge: {v.label}{score != null && <span className="opacity-75">· {Math.round(score * 100)}%</span>}
+      JUDG-E: {v.label}{score != null && <span className="opacity-75">· {Math.round(score * 100)}%</span>}
     </Badge>
   );
 }
@@ -76,8 +76,8 @@ export function usd(v: number | null | undefined, digits = 2): string {
 }
 
 const AGENTS: Record<string, string> = {
-  'madscientist.researcher': 'Researcher',
-  'madscientist.judge': 'Judge',
+  'madscientist.researcher': 'SMART-E',
+  'madscientist.judge': 'JUDG-E',
   'madscientist.email_bridge': 'Email',
   'madscientist.orchestrator': 'Orchestrator',
   'madscientist.outcome_ingester': 'Outcome ingester',
@@ -107,7 +107,7 @@ const DECIDED: Record<string, string> = {
   approve: 'approved it', reject: 'rejected it', defer: 'deferred it', approve_with_revisions: 'approved it with revisions',
 };
 
-/** "Judge judged it (weak_accept)", with the detail that matters for each event. */
+/** "JUDG-E judged it (weak_accept)", with the detail that matters for each event. */
 export function eventText(event: string | null, detail: Record<string, unknown> | null): string {
   const base = (event && EVENTS[event]) || event || '—';
   const d = detail ?? {};

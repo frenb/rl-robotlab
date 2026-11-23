@@ -610,9 +610,9 @@ export const createServer = (config): express.Application => {
     res.json({ ok: true, index: idx, state });
   });
 
-  // ---- MadScientist API ----------------------------------------------
+  // ---- SMART-E API ----------------------------------------------
   //
-  // Three endpoints feed the Mad Scientist Lab dashboard tab. Each is
+  // Three endpoints feed the SMART-E Lab dashboard tab. Each is
   // intentionally narrow:
   //
   //   GET /madscientist/proposals?status=<csv>&limit=<n>
@@ -819,13 +819,13 @@ export const createServer = (config): express.Application => {
     const accent = opts.ok ? '#4f46e5' : '#dc2626';
     return `<!DOCTYPE html><html><head><meta charset="utf-8">` +
       `<meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>MadScientist decision</title></head>` +
+      `<title>SMART-E decision</title></head>` +
       `<body style="margin:0;background:#0f172a;font-family:Arial,sans-serif">` +
       `<div style="max-width:520px;margin:40px auto;background:#ffffff;` +
       `border-radius:14px;overflow:hidden;border:1px solid #e2e8f0">` +
       `<div style="padding:18px 22px;background:#0f172a;color:#818cf8;` +
       `font-size:11px;letter-spacing:0.08em;text-transform:uppercase;` +
-      `font-weight:700">MadScientist</div>` +
+      `font-weight:700">SMART-E</div>` +
       `<div style="padding:24px">` +
       `<h2 style="margin:0 0 10px 0;color:${accent};font-size:20px">${opts.heading}</h2>` +
       `<div style="color:#334155;font-size:14px;line-height:1.6">${opts.body}</div>` +
@@ -1535,7 +1535,7 @@ export const createServer = (config): express.Application => {
 
   // ---- design_specs: robot-agnostic reward specs -------------------- *
   //
-  // A spec is Markdown prose (rl_agent/specs/spec.py) that Mad Scientist's
+  // A spec is Markdown prose (rl_agent/specs/spec.py) that SMART-E's
   // spec_compiler turns into each robot's reward code. Compiles land as
   // compile.<robot>.result with state "pending"; accepting one writes the code
   // into the spec text and publishes it as the reward design
@@ -1605,6 +1605,7 @@ export const createServer = (config): express.Application => {
         author: 'reward spec',
         archived: false,
         spec_id: String(specId),
+        source_design: summary.source_design || null,
         spec_status: summary.statuses[robot],
         spec_inputs_sha: compiled.meta.inputs_sha || null,
         updated_at: now,
@@ -1618,6 +1619,85 @@ export const createServer = (config): express.Application => {
     }
     rewardDesignsChanged = true;
   }
+
+  // ---- reward tests: compiled spec code vs its reference design ------ *
+  //
+  // Every compile is scored against the reward design it must reproduce
+  // (spec.references.<robot>: the hand-written design it replaced, else the
+  // spec's currently published code) on the same 100 simulator steps; see
+  // rl_agent/reward_tests.py. A spec with no reference is compared with
+  // itself, which still checks that the code runs and gives finite,
+  // non-zero rewards. Accepting a compile needs a passing test.
+  async function specReference(doc: any, robot: string, code: string): Promise<any> {
+    const designs = dbo.collection('reward_designs');
+    const source = /^source_design:\s*(\S+)\s*$/m.exec(String(doc.text || '').split(/^---\s*$/m)[1] || '');
+    const refId = (doc.references && doc.references[robot]) || (source && source[1]);
+    if (refId) {
+      const ref = await designs.findOne(specIdFilter(refId)) || await designs.findOne({ _id: String(refId) } as any);
+      if (ref && (ref.robot || 'roboracer') === robot) return ref;
+    }
+    const published = await designs.findOne({ _id: `spec:${String(doc._id)}:${robot}` } as any);
+    return published && !published.archived && published.code !== code ? published : null;
+  }
+
+  async function queueRewardTest(doc: any, robot: string, code: string, field: string): Promise<string> {
+    const summary = await runDuckScript(SPEC_CLI, { op: 'parse', text: doc.text });
+    const ref = await specReference(doc, robot, code);
+    const candidate = { name: `${doc.name} (compiled)`, version: doc.version || null, code };
+    const ins = await dbo.collection('reward_tests').insertOne({
+      robot, status: 'queued', created_at: new Date(), steps: 100,
+      task_id: robot === 'roboracer' ? null : specTaskId(robot, summary.ok ? summary : {}),
+      reference: ref ? { design_id: String(ref._id), name: ref.name, version: ref.version || null, code: ref.code }
+        : { ...candidate, name: `${doc.name} (compiled, no reference)` },
+      candidate, spec_id: String(doc._id), spec_field: field,
+    } as any);
+    const testId = String(ins.insertedId);
+    await dbo.collection('design_specs').updateOne({ _id: doc._id }, {
+      $set: { [field]: { test_id: testId, state: 'queued', queued_at: new Date(),
+                         reference: ref ? { design_id: String(ref._id), name: ref.name } : null } } });
+    return testId;
+  }
+
+  async function queuePendingRewardTests(): Promise<void> {
+    const docs = await dbo.collection('design_specs').find({ archived: { $ne: true } }).toArray();
+    for (const doc of docs) {
+      for (const [robot, c] of Object.entries<any>(doc.compile || {})) {
+        if (c && c.state === 'pending' && c.result && c.result.code && !c.test) {
+          await queueRewardTest(doc, robot, c.result.code, `compile.${robot}.test`);
+        }
+      }
+    }
+  }
+  setInterval(() => { queuePendingRewardTests().catch((e) => console.error('reward test queue:', e)); }, 10000);
+
+  app.post('/test_design_spec', specRoute(async (req, res) => {
+    const body = req.body || {};
+    const robot = String(body.robot || '');
+    const doc = await dbo.collection('design_specs').findOne(specIdFilter(body._id));
+    if (!doc) { res.status(404).json({ error: 'no such spec' }); return; }
+    if (body.target === 'pending') {
+      const c = doc.compile && doc.compile[robot];
+      if (!c || c.state !== 'pending' || !c.result) { res.status(409).json({ error: `no compiled ${robot} code is waiting for review` }); return; }
+      res.json({ ok: true, test_id: await queueRewardTest(doc, robot, c.result.code, `compile.${robot}.test`) });
+      return;
+    }
+    const summary = await runDuckScript(SPEC_CLI, { op: 'parse', text: doc.text });
+    const compiled = summary.ok && summary.compiled[robot];
+    if (!compiled) { res.status(409).json({ error: `this spec has no ${robot} code yet` }); return; }
+    res.json({ ok: true, test_id: await queueRewardTest(doc, robot, compiled.code, `published_test.${robot}`) });
+  }));
+
+  app.post('/set_design_spec_reference', specRoute(async (req, res) => {
+    const body = req.body || {};
+    const robot = String(body.robot || '');
+    const filter = specIdFilter(body._id);
+    if (!(await dbo.collection('design_specs').findOne(filter))) { res.status(404).json({ error: 'no such spec' }); return; }
+    const update = body.design_id
+      ? { $set: { [`references.${robot}`]: String(body.design_id) } }
+      : { $unset: { [`references.${robot}`]: '' } };
+    await dbo.collection('design_specs').updateOne(filter, update as any);
+    res.json({ ok: true });
+  }));
 
   // Store new spec text (already checked) and republish.
   async function storeSpecText(filter: any, text: string, summary: any, extra: any = {}): Promise<void> {
@@ -1642,12 +1722,62 @@ export const createServer = (config): express.Application => {
 
   app.get('/get_design_specs', specRoute(async (req, res) => {
     const docs = await dbo.collection('design_specs').find({}).sort({ updated_at: -1 }).toArray();
+    if (req.query.brief) {
+      const front = (text: string, key: string) =>
+        (new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm').exec(String(text || '').split(/^---\s*$/m)[1] || '') || [])[1] || null;
+      res.json({ specs: docs.map((d: any) => ({
+        _id: String(d._id), name: d.name, robots: d.robots || [], statuses: d.statuses || {}, archived: !!d.archived,
+        source_task: front(d.text, 'source_task'), source_design: front(d.text, 'source_design'),
+        compile: Object.fromEntries(Object.entries<any>(d.compile || {}).map(([r, c]) => [r, {
+          state: c && c.state, test: c && c.test ? c.test.state : null }])),
+        updated_at: d.updated_at,
+      })) });
+      return;
+    }
     for (const d of docs) {
       const s = await runDuckScript(SPEC_CLI, { op: 'parse', text: d.text });
       d.summary = s.ok ? s : null;
       d.parse_error = s.ok ? null : s.error;
     }
     res.json({ specs: docs, settings: await specSettings() });
+  }));
+
+  // ---- spec writes: a task's built-in reward as a spec (SMART-E's spec_writer) --
+  //
+  // Queued here, run by rl_agent/madscientist/spec_writer.py: write the spec,
+  // compile it with robots/<robot>/reward_target.md, reward-test it against the
+  // task's own reward, and publish it if it passes (unless publish is false).
+  app.post('/write_task_reward_spec', specRoute(async (req, res) => {
+    const body = req.body || {};
+    const robot = String(body.robot || '');
+    const taskId = String(body.task_id || '');
+    if (!isMjlabRobot(robot)) { res.status(400).json({ error: `${robot || 'robot'} has no mjlab task rewards to spec` }); return; }
+    if (!fs.existsSync(`/robots/${robot}/reward_target.md`)) {
+      res.status(400).json({ error: `${robot} has no reward compile template (robots/${robot}/reward_target.md)` }); return;
+    }
+    const gym = await dbo.collection('gyms').findOne({ _id: `${robot}:${taskId}` } as any, { projection: { reward_defaults: 1 } });
+    if (!gym || !(gym.reward_defaults || []).length) {
+      res.status(404).json({ error: `no ${robot} gym ${taskId || '(task_id missing)'} with reward defaults` }); return;
+    }
+    const writes = dbo.collection('spec_writes');
+    const active = await writes.findOne({ robot, task_id: taskId, status: { $in: ['queued', 'running'] } });
+    if (active) { res.json({ ok: true, write_id: String(active._id), status: active.status, already_queued: true }); return; }
+    const ins = await writes.insertOne({
+      robot, task_id: taskId, redo: !!body.redo, publish: body.publish !== false,
+      status: 'queued', log: [], created_at: new Date(),
+    } as any);
+    res.json({ ok: true, write_id: String(ins.insertedId), status: 'queued' });
+  }));
+
+  app.get('/get_spec_writes', specRoute(async (req, res) => {
+    const writes = dbo.collection('spec_writes');
+    if (req.query.id) {
+      const doc = await writes.findOne(specIdFilter(String(req.query.id)));
+      if (!doc) { res.status(404).json({ error: 'no such spec write' }); return; }
+      res.json(doc);
+      return;
+    }
+    res.json({ writes: await writes.find({}).sort({ created_at: -1 }).limit(Number(req.query.limit) || 20).toArray() });
   }));
 
   app.get('/design_spec_template', specRoute(async (req, res) => {
@@ -1721,11 +1851,20 @@ export const createServer = (config): express.Application => {
       res.status(409).json({ error: 'the spec changed after this compile started; compile again' });
       return;
     }
+    const test = c.test || {};
+    if (test.state !== 'passed' && !body.override) {
+      const why = test.state === 'failed' || test.state === 'error'
+        ? `its reward test failed: ${(test.problems || []).join('; ')}`
+        : 'its reward test has not finished';
+      res.status(409).json({ error: `can't accept the ${robot} code: ${why}`, test });
+      return;
+    }
     const set = await runDuckScript(SPEC_CLI, { op: 'set_compiled', text: doc.text, robot, code: c.result.code, model: c.result.model });
     if (!set.ok) { res.status(400).json({ error: set.error }); return; }
     const after = await runDuckScript(SPEC_CLI, { op: 'parse', text: set.text });
     await storeSpecText({ _id: doc._id }, set.text, after, {
-      [`compile.${robot}.state`]: 'accepted', [`compile.${robot}.accepted_at`]: new Date() });
+      [`compile.${robot}.state`]: 'accepted', [`compile.${robot}.accepted_at`]: new Date(),
+      [`published_test.${robot}`]: { ...test, overridden: test.state !== 'passed' } });
     res.json({ ok: true, summary: after });
   }));
 

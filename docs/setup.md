@@ -87,7 +87,7 @@ New-Item -ItemType Directory -Force `
 
 Empty dirs are enough to start. Copy demo tfrecords or checkpoints into
 those folders when you have them. Optional: `Copy-Item .env.example .env`
-if you will enable the Mad Scientist (off by default), want to keep the
+if you will enable SMART-E (off by default), want to keep the
 tfrecords corpus somewhere other than `..\tfrecords` (`TFRECORDS_DIR`), or
 want a Mongo password other than the default `example`
 (`MONGO_ROOT_PASSWORD`). Mongo and mongo-express only listen on

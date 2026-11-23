@@ -33,7 +33,7 @@ export function LabPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Lab</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          The MadScientist reads papers, drafts experiments, has a judge review them and, once you approve, queues the runs and scores the outcome.
+          SMART-E reads papers, drafts experiments, has JUDG-E review them and, once you approve, queues the runs and scores the outcome.
         </p>
       </div>
 
@@ -112,7 +112,7 @@ function PendingList() {
   if (list.isLoading) return <div className="grid place-items-center py-10"><Spinner /></div>;
   if (list.error) return <Empty title="Couldn't load proposals">{(list.error as Error).message}</Empty>;
   if (!list.data?.items.length) {
-    return <Empty title="Nothing awaiting you">When the judge passes a proposal it lands here for your decision, and you get an email if that's set up.</Empty>;
+    return <Empty title="Nothing awaiting you">When JUDG-E passes a proposal it lands here for your decision, and you get an email if that's set up.</Empty>;
   }
   return (
     <div className="flex flex-col gap-4">
@@ -146,7 +146,7 @@ function PendingCard({ p }: { p: Proposal }) {
       <p className="text-xs"><span className="text-muted-foreground">Succeeds if </span><span className="font-mono">{criterionText(p)}</span></p>
       {p.concerns.length > 0 && (
         <div className="text-xs">
-          <span className="font-medium text-muted-foreground">Judge's concerns</span>
+          <span className="font-medium text-muted-foreground">JUDG-E's concerns</span>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
             {p.concerns.slice(0, 3).map((c, i) => <li key={i}>{c}</li>)}
             {p.concerns.length > 3 && <li className="list-none">
@@ -207,7 +207,7 @@ function ProposalTable({ tab, search }: { tab: Exclude<LabTab, 'pending' | 'acti
                       <th className="px-3 py-2 text-right font-medium">Delta</th>
                     </> : <>
                       <th className="px-3 py-2 font-medium">Runs</th>
-                      <th className="px-3 py-2 font-medium">{tab === 'in_flight' ? 'Implementation' : 'Judge'}</th>
+                      <th className="px-3 py-2 font-medium">{tab === 'in_flight' ? 'Implementation' : 'JUDG-E'}</th>
                     </>}
                     <th className="px-3 py-2 text-right font-medium">Cost</th>
                     <th className="px-4 py-2 text-right font-medium">Updated</th>
@@ -298,7 +298,7 @@ function ActivityFeed({ search }: { search: LabSearch }) {
       </div>
       {feed.isLoading ? <div className="grid place-items-center py-10"><Spinner /></div>
         : feed.error ? <Empty title="Couldn't load activity">{(feed.error as Error).message}</Empty>
-          : !feed.data?.items.length ? <Empty title="No activity yet">The researcher, judge, orchestrator and outcome ingester log each step here as they run.</Empty>
+          : !feed.data?.items.length ? <Empty title="No activity yet">SMART-E, JUDG-E, the orchestrator and the outcome ingester log each step here as they run.</Empty>
             : (
               <Card className="divide-y">
                 {feed.data.items.map((e, i) => {

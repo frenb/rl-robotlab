@@ -10,7 +10,7 @@ accepts it on the dashboard, which writes the code into the spec text and the
 ``reward_designs`` collection.
 
 Every LLM call is logged in ``spec_compile_runs``, whose cost counts against
-Mad Scientist's monthly budget.
+SMART-E's monthly budget.
 
 The LLM is reached through the Anthropic API (``ANTHROPIC_API_KEY``).
 ``SPEC_COMPILER_BACKEND=cursor`` uses the Cursor SDK instead (billed to the
@@ -133,13 +133,14 @@ def default_call():
 
 
 def _context(db, spec, robot):
-    if robot != "microduck":
+    """The task's default terms and the reward library an mjlab robot's template needs."""
+    if robot == "roboracer":
         return {}
-    task_id = spec.setting(robot, "microduck_task")
-    gym = db.gyms.find_one({"_id": f"microduck:{task_id}"})
+    task_id = spec.setting(robot, f"{robot}_task")
+    gym = db.gyms.find_one({"_id": f"{robot}:{task_id}"})
     if not gym or not gym.get("reward_defaults"):
-        raise ValueError(f"no microduck gym {task_id!r} with reward defaults; is the duck worker up?")
-    catalog = db.reward_term_catalog.find_one({"_id": "microduck"}) or {}
+        raise ValueError(f"no {robot} gym {task_id!r} with reward defaults; is the {robot} worker up?")
+    catalog = db.reward_term_catalog.find_one({"_id": robot}) or {}
     return {"gym": gym, "library": catalog.get("functions") or [], "task_id": task_id}
 
 
@@ -200,7 +201,7 @@ def run_once(db, client, *, monthly_budget_usd, call=None):
         budget = researcher.fetch_budget_status(db, monthly_budget_usd=monthly_budget_usd,
                                                 max_proposals_per_day=0)
         if budget["remaining_this_month_usd"] <= 0:
-            raise ValueError(f"Mad Scientist's monthly budget (${monthly_budget_usd:.0f}) is spent")
+            raise ValueError(f"SMART-E's monthly budget (${monthly_budget_usd:.0f}) is spent")
         spec = specs.parse(doc["text"])
         result = compile_robot(db, client, spec, robot, spec_id=doc["_id"], call=call)
         state = "pending" if result["ok"] else "failed"

@@ -125,17 +125,17 @@ class TargetsTest(unittest.TestCase):
     def test_duck_sign_checks(self):
         good = self.rationale({"encourage": ["track_linear_velocity"], "discourage": ["action_rate_l2"],
                                "never": ["action_rate_l2"]})
-        self.assertEqual(targets.duck_checks(self.spec, DUCK_CODE, good, GYM), [])
+        self.assertEqual(targets.mjlab_checks(self.spec, DUCK_CODE, good, GYM), [])
         flipped = DUCK_CODE.replace("-0.2", "0.2")
-        self.assertTrue(any("must be negative" in p for p in targets.duck_checks(self.spec, flipped, good, GYM)))
+        self.assertTrue(any("must be negative" in p for p in targets.mjlab_checks(self.spec, flipped, good, GYM)))
         dropped = 'TERMS = {"track_linear_velocity": None}\n'
-        self.assertTrue(any("drops it" in p for p in targets.duck_checks(self.spec, dropped, good, GYM)))
+        self.assertTrue(any("drops it" in p for p in targets.mjlab_checks(self.spec, dropped, good, GYM)))
         unknown = self.rationale({"encourage": ["nope"], "discourage": ["action_rate_l2"],
                                   "never": ["action_rate_l2"]})
-        self.assertTrue(any("doesn't have" in p for p in targets.duck_checks(self.spec, DUCK_CODE, unknown, GYM)))
+        self.assertTrue(any("doesn't have" in p for p in targets.mjlab_checks(self.spec, DUCK_CODE, unknown, GYM)))
         episode_end = self.rationale({"encourage": ["track_linear_velocity"], "discourage": ["action_rate_l2"],
                                       "never": [targets.EPISODE_END]})
-        self.assertEqual(targets.duck_checks(self.spec, DUCK_CODE, episode_end, GYM), [])
+        self.assertEqual(targets.mjlab_checks(self.spec, DUCK_CODE, episode_end, GYM), [])
 
     def test_validate_lints_first(self):
         problems = targets.validate("microduck", self.spec, 'TERMS = {"nope": None}\n', gym=GYM, library=[])
@@ -151,6 +151,36 @@ class TargetsTest(unittest.TestCase):
                                      library=[{"name": "joint_vel_l2", "params": ["asset_cfg"], "doc": "Penalise."}])
         self.assertIn("track_linear_velocity: func=track_lin_vel weight=2.0", duck)
         self.assertIn("joint_vel_l2(asset_cfg): Penalise.", duck)
+        self.assertIn("EXACT = True", duck)
+
+    def test_every_mjlab_robot_has_a_template_covering_each_signal(self):
+        for robot in ("microduck", "openbeni"):
+            t = targets.load_template(robot)
+            self.assertTrue(t and t["exact"] and t["format"] == "mjlab_terms", robot)
+            for signal in targets.SIGNALS:
+                self.assertIn(f"- {signal}:", t["body"], f"{robot} template has no {signal} mapping")
+            prompt = targets.target_prompt(robot, gym=GYM, task_id="T")
+            self.assertNotIn("{{", prompt)
+
+    def test_template_rows_split_plain_and_fixed_params(self):
+        gym = {"reward_defaults": [{"name": "body_contact", "func": "contact_penalty", "weight": -3.0, "params": {
+            "threshold": 0.1, "reward_func": "<function any_contact at 0x1>",
+            "asset_cfg": {"joint_ids": "slice(None, None, None)"}}}]}
+        prompt = targets.target_prompt("openbeni", gym=gym, task_id="T")
+        self.assertIn('body_contact: func=contact_penalty weight=-3.0 params={"threshold": 0.1} '
+                      '(fixed: asset_cfg, reward_func)', prompt)
+
+    def test_exact_checks(self):
+        full = ('EXACT = True\nTERMS = {"track_linear_velocity": {"weight": 2.0}, '
+                '"action_rate_l2": {"weight": -0.1}, "upright": None}\n')
+        self.assertEqual(targets.exact_checks(full, GYM), [])
+        self.assertIn("EXACT", targets.exact_checks(DUCK_CODE, GYM)[0])
+        missing = full.replace(', "upright": None', "")
+        self.assertTrue(any("'upright' is missing" in p for p in targets.exact_checks(missing, GYM)))
+        no_weight = full.replace('{"weight": -0.1}', "{}")
+        self.assertTrue(any("needs its weight" in p for p in targets.exact_checks(no_weight, GYM)))
+        weights = targets.mjlab_effective_weights(missing, GYM)
+        self.assertEqual(weights, {"track_linear_velocity": 2.0, "action_rate_l2": -0.1, "upright": None})
 
 
 class CompareTest(unittest.TestCase):

@@ -5256,7 +5256,7 @@ def do_job(job, num_envs=1):
     #
     # We stamp started_at = NOW on every FRESH pickup, OVERWRITING any
     # pre-existing value. This is deliberate: some jobs arrive with a
-    # queue-time started_at already set (e.g. older MadScientist
+    # queue-time started_at already set (e.g. older SMART-E
     # orchestrator builds stamped it at creation, and you can see it on
     # never-run NOT_STARTED jobs whose started_at == create_date). If we
     # merely preserved that, Duration would measure time-since-QUEUED -
@@ -7851,6 +7851,49 @@ def _publish_experiment_design_schema():
             f"built-in fallback): {e}", flush=True)
 
 
+def run_car_reward_test(test):
+    """100 random-action steps in Unity, rewarded by the reference design and
+    scored step for step by the candidate (see rl_agent/reward_tests.py)."""
+    import reward_parity
+    from reward_designs import install_on_course, load_reward_design
+    ref, cand = test.get("reference"), test["candidate"]
+    ref_funcs = load_reward_design(ref.get("name") or "reference", ref["code"]) if ref else {}
+    cand_funcs = load_reward_design(cand.get("name") or "candidate", cand["code"])
+    env = _register_train_env(make_env('ros-server-0:50051'))
+    record = []
+    try:
+        configure_env(env, job_id=f"reward_test:{test['_id']}")
+        install_on_course(env.course, ref_funcs, shadow_funcs=cand_funcs, record=record)
+        spec = env.action_spec()
+        rng = np.random.default_rng(0)
+        steps = int(test.get("steps") or 100)
+        env.reset()
+        while len(record) < steps:
+            env.step(rng.uniform(spec.minimum, spec.maximum, spec.shape).astype(spec.dtype))
+    finally:
+        close_train_envs()
+    record = record[:steps]
+    kinds = sorted({k for k, _, _ in record})
+    terms = {side: {k: [r[i] if r[0] == k else 0.0 for r in record] for k in kinds} for side, i in
+             (("ref", 1), ("cand", 2))}
+    result = reward_parity.compare([r[1] for r in record], [r[2] for r in record],
+                                   ref_terms=terms["ref"], cand_terms=terms["cand"])
+    return {"task_id": test.get("task_id") or os.environ.get("ROBOTAXI_COURSE_TYPE", "donut"),
+            "steps": steps, "num_envs": 1, "seed": 0, "actions": "uniform random over the action spec",
+            "reference": {"name": ref.get("name"), "version": ref.get("version")} if ref
+            else {"name": "course default rewards", "version": None},
+            "candidate": {"name": cand.get("name"), "version": cand.get("version")}, **result}
+
+
+def _drain_car_reward_tests():
+    import reward_tests
+    try:
+        while reward_tests.run_one(db, job_queue.DEFAULT_ROBOT, run_car_reward_test):
+            pass
+    except Exception as exc:  # noqa: BLE001
+        print(f"[reward-test] drain failed: {exc}", flush=True)
+
+
 def run_jobs_loop(num_envs=1):
     """Poll MongoDB for jobs and dispatch them indefinitely.
 
@@ -7879,6 +7922,8 @@ def run_jobs_loop(num_envs=1):
     except Exception as _e:
         print(f"robots_registry: seed skipped ({_e})", flush=True)
     job_queue.start_heartbeat(db, job_queue.DEFAULT_ROBOT)
+    import reward_tests
+    reward_tests.requeue_interrupted(db, job_queue.DEFAULT_ROBOT)
     print(f"Polling for jobs (num_envs={num_envs})...")
     queue_paused_logged = False
     while True:
@@ -7897,6 +7942,7 @@ def run_jobs_loop(num_envs=1):
             print("Job queue RESUMED (global): picking up jobs.", flush=True)
             queue_paused_logged = False
 
+        _drain_car_reward_tests()
         jobs = get_jobs()
         for j in jobs:
             # Re-check before each job so a pause issued mid-cycle stops

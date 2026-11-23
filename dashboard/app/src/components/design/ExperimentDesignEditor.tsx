@@ -221,7 +221,7 @@ function Editor({ id, robot, schema, schemaSource, item, usage, initial }: {
       {(derivedFrom || item?.proposal_id) && (
         <Banner>
           {derivedFrom && <>Derived from <Link to="/design/$tab/$itemId" params={{ tab: 'experiments', itemId: derivedFrom }} search={{}} className="font-medium underline">its base design</Link>. </>}
-          {item?.proposal_id && <>Written by the MadScientist for proposal <span className="font-mono">{item.proposal_id.slice(-8)}</span>.</>}
+          {item?.proposal_id && <>Written by SMART-E for proposal <span className="font-mono">{item.proposal_id.slice(-8)}</span>.</>}
         </Banner>
       )}
 

@@ -598,12 +598,36 @@ export interface SpecCompile {
     problems?: string[];
     rounds?: { round: number; problems: string[] }[];
   };
+  test?: RewardTest;
+}
+
+/** A 100-step reward comparison against the spec's reference design (rl_agent/reward_tests.py). */
+export interface RewardTest {
+  test_id: string;
+  state: 'queued' | 'passed' | 'failed' | 'error';
+  reference?: { design_id?: string | null; name?: string | null; version?: number | null } | null;
+  passed?: boolean;
+  problems?: string[];
+  notes?: string[];
+  correlation?: number | null;
+  mean_abs_diff?: number;
+  total_diff?: number;
+  reference_total?: number;
+  candidate_total?: number;
+  identical?: boolean;
+  samples?: number;
+  steps?: number;
+  task_id?: string | null;
+  overridden?: boolean;
+  queued_at?: string;
+  ended_at?: string;
 }
 
 export interface SpecSummary {
   ok: boolean;
   name: string;
   description?: string;
+  source_design?: string | null;
   goal?: string;
   robots: string[];
   microduck_task?: string | null;
@@ -622,11 +646,13 @@ export interface RewardSpec {
   archived: boolean;
   updated_at: string | null;
   compile: Record<string, SpecCompile>;
+  references?: Record<string, string>;
+  published_test?: Record<string, RewardTest>;
   summary: SpecSummary | null;
   parse_error: string | null;
 }
 
-/** MadScientist proposal statuses (rl_agent/madscientist/constants.py). */
+/** SMART-E proposal statuses (rl_agent/madscientist/constants.py). */
 export type ProposalStatus =
   | 'pending_judge' | 'pending_user' | 'deferred' | 'approved' | 'implementing' | 'pr_open' | 'training'
   | 'done' | 'failed' | 'rejected' | 'cancelled';
@@ -917,7 +943,12 @@ export const api = {
   saveRewardSpec: (id: string | null, text: string) =>
     classicPost<{ _id: string; summary: SpecSummary; hand_edited: string[] }>('/save_design_spec', id ? { _id: id, text } : { text }),
   compileRewardSpec: (id: string, robots?: string[]) => classicPost<{ queued: string[] }>('/compile_design_spec', { _id: id, robots }),
-  acceptRewardSpec: (id: string, robot: string) => classicPost('/accept_design_spec_compile', { _id: id, robot }),
+  acceptRewardSpec: (id: string, robot: string, override = false) =>
+    classicPost('/accept_design_spec_compile', { _id: id, robot, override }),
+  testRewardSpec: (id: string, robot: string, target: 'pending' | 'published') =>
+    classicPost<{ test_id: string }>('/test_design_spec', { _id: id, robot, target }),
+  setRewardSpecReference: (id: string, robot: string, designId: string | null) =>
+    classicPost('/set_design_spec_reference', { _id: id, robot, design_id: designId }),
   discardRewardSpec: (id: string, robot: string) => classicPost('/discard_design_spec_compile', { _id: id, robot }),
   repinRewardSpec: (id: string, robot: string) => classicPost('/repin_design_spec', { _id: id, robot }),
   setRewardSpecArchived: (id: string, archived: boolean) => classicPost('/archive_design_spec', { _id: id, archived }),

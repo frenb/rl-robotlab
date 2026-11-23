@@ -95,6 +95,7 @@ def gym_doc(task):
         "reward_defaults": task.get("reward_defaults") or [],
         "file_path": "",
         "description": description,
+        "mjlab_task_id": task.get("mjlab_task_id") if unity else None,
         "managed_by": "duck-worker",
     }
 

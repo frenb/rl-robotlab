@@ -50,7 +50,7 @@ _RUBRIC_HEADER_TEMPLATE = """# Judge Rubric - TEST ARTIFACT
 | **Authored by** | `test_rubric_versioning` |
 
 This file is written by rl_agent/madscientist/test_rubric_versioning.py to
-exercise seed.ensure_rubric_from_file. The MadScientist agent must NEVER
+exercise seed.ensure_rubric_from_file. The SMART-E agent must NEVER
 score against a v{version} rubric in production - if you see one, the
 test crashed mid-run and didn't clean up.
 

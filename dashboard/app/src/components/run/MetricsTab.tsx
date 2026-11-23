@@ -131,17 +131,56 @@ export function TagBrowser({
   );
 }
 
+/** Chosen metrics are remembered per robot and job type, so they survive a refresh and carry over to similar runs. */
+function metricsKey(run: Run) {
+  return `metrics:${run.robot}:${run.job_type ?? 'train'}`;
+}
+
+function loadMetrics(key: string): string[] | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 export function MetricsTab({ run }: { run: Run }) {
   const { data, isLoading } = useRunTags(run);
-  const [selected, setSelected] = useState<string[] | null>(null);
-  const [smoothing, setSmoothing] = useState(0.6);
+  const key = metricsKey(run);
+  const [saved, setSaved] = useState<string[] | null>(() => loadMetrics(key));
+  const smoothingKey = `smoothing:${key.slice('metrics:'.length)}`;
+  const loadSmoothing = () => {
+    const v = Number(localStorage.getItem(smoothingKey));
+    return localStorage.getItem(smoothingKey) !== null && v >= 0 && v <= 0.99 ? v : 0.6;
+  };
+  const [smoothing, setSmoothingState] = useState(loadSmoothing);
+  const setSmoothing = (v: number) => {
+    setSmoothingState(v);
+    localStorage.setItem(smoothingKey, String(v));
+  };
 
   useEffect(() => {
-    if (!data || selected) return;
-    const names = new Set(data.tags.map((t) => t.tag));
+    setSaved(loadMetrics(key));
+    setSmoothingState(loadSmoothing());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  const names = useMemo(() => new Set(data?.tags.map((t) => t.tag) ?? []), [data]);
+  const selected = useMemo(() => {
+    if (!data) return null;
+    const mine = saved?.filter((t) => names.has(t)) ?? [];
+    if (saved && (mine.length || !saved.length)) return mine;
     const defaults = DEFAULT_TAGS.filter((t) => names.has(t));
-    setSelected(defaults.length ? defaults : data.tags.slice(0, 6).map((t) => t.tag));
-  }, [data, selected]);
+    return defaults.length ? defaults : data.tags.slice(0, 6).map((t) => t.tag);
+  }, [data, saved, names]);
+
+  const setSelected = (tags: string[]) => {
+    // Keep saved metrics this run doesn't log, so other runs of the same kind still show them.
+    const next = [...(saved ?? []).filter((t) => !names.has(t)), ...tags];
+    setSaved(next);
+    localStorage.setItem(key, JSON.stringify(next));
+  };
 
   if (isLoading) return <div className="grid place-items-center py-16"><Spinner /></div>;
   if (!data?.tags.length) {

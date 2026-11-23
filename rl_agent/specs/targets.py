@@ -15,7 +15,9 @@ signal maps onto it (or that it can't), and validates code for it:
 Needs ``reward_designs`` and ``mjlab_core/reward_design`` importable;
 numpy is optional and only used to run car code.
 """
+import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -217,88 +219,115 @@ def car_lint(code):
     return [] if r["ok"] else [r["error"]]
 
 
-# --- microduck ---------------------------------------------------------------
+# --- mjlab robots (microduck, openbeni, ...) ---------------------------------
+#
+# Each mjlab robot brings its own compile template, robots/<robot>/reward_target.md:
+# frontmatter (format, exact, description) and the prompt body, with
+# {{task_id}}, {{task_name}}, {{default_terms}} and {{library}} filled per task.
+# An exact template asks for the whole reward (EXACT = True, every task term
+# listed), which validate() then enforces.
 
 EPISODE_END = "episode_end"
-DUCK_SIGNALS = {
-    "progress": "track_linear_velocity / track_angular_velocity (velocity tasks)",
-    "heading": "track_angular_velocity, or a term on the base orientation",
-    "speed": "the commanded velocity sets the speed; reward tracking it",
-    "stability": "upright, body_ang_vel, angular_momentum",
-    "termination": "the task ends episodes on falls, which forfeits the rest of the episode's "
-                   f"reward; a Never item met by that alone cites the term {EPISODE_END!r}. "
-                   "A library term such as is_terminated can add a penalty on top",
-    "smoothness": "action_rate_l2",
-    "effort": "library terms on joint torques / velocities / accelerations",
-    "clearance": "dof_pos_limits, self_collisions",
-    "contact": "air_time, foot_slip, foot_clearance, foot_swing_height",
-    "time": "per-step terms already accrue every step of an episode",
-}
+TEMPLATE_FILE = "reward_target.md"
 
 
-def _mjlab_target(robot, task_id, gym, library, description, signals_map):
-    defaults = gym.get("reward_defaults") or []
-    rows = "\n".join(f"- {d['name']}: func={d.get('func')} weight={d.get('weight')} "
-                     f"params={d.get('params') or {}}" for d in defaults)
+def _robot_dirs():
+    env = os.environ.get("ROBOTS_DIR")
+    return [pathlib.Path(p) for p in ([env] if env else [])] + [_RL_AGENT.parent / "robots", pathlib.Path("/robots")]
+
+
+def load_template(robot):
+    """``{format, exact, description, body}`` from the robot's reward_target.md, or None."""
+    for root in _robot_dirs():
+        path = root / robot / TEMPLATE_FILE
+        if path.is_file():
+            text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+            m = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+            meta = dict(line.split(":", 1) for line in (m.group(1).splitlines() if m else []) if ":" in line)
+            meta = {k.strip(): v.strip() for k, v in meta.items()}
+            return {"format": meta.get("format", "mjlab_terms"), "exact": meta.get("exact") == "true",
+                    "description": meta.get("description", ""), "body": text[m.end():] if m else text}
+    return None
+
+
+def _template(robot):
+    t = load_template(robot)
+    if t is None:
+        raise ValueError(f"no reward compile template for {robot}: add robots/{robot}/{TEMPLATE_FILE}")
+    return t
+
+
+def plain_value(value):
+    """True for a param value a design can restate (not a function, slice or entity config)."""
+    if isinstance(value, str):
+        return not (value.startswith("<") or value.startswith("slice("))
+    if isinstance(value, (list, tuple)):
+        return all(plain_value(v) for v in value)
+    return value is None or isinstance(value, (bool, int, float))
+
+
+def _term_row(d):
+    params = d.get("params") or {}
+    plain = {k: v for k, v in params.items() if plain_value(v)}
+    fixed = sorted(set(params) - set(plain))
+    row = f"- {d['name']}: func={d.get('func')} weight={d.get('weight')}"
+    if plain:
+        row += " params=" + json.dumps(plain)
+    if fixed:
+        row += f" (fixed: {', '.join(fixed)})"
+    return row
+
+
+def _mjlab_target(robot, task_id, gym, library):
+    t = _template(robot)
     lib = "\n".join(f"- {f['name']}({', '.join(p if isinstance(p, str) else p.get('name', '?') for p in f.get('params') or [])})"
                     f": {(f.get('doc') or '').strip().splitlines()[0][:110] if f.get('doc') else ''}"
                     for f in library)
-    signals = "\n".join(f"- {s}: {signals_map[s]}" for s in SIGNALS)
-    return f"""Target: {robot}, {description} (trained with PPO in mjlab, thousands of
-robots in parallel on the GPU). Task: {task_id} ({gym.get('name', '')}).
-
-The reward is a weighted sum of named terms. A design is Python defining TERMS, a
-delta on the task's default terms; terms it doesn't mention keep their defaults:
-
-TERMS = {{
-    "track_linear_velocity": {{"weight": 3.0}},                # reweight a default
-    "foot_slip": {{"params": {{"command_threshold": 0.05}}}},   # change its params
-    "head_pose_bias": None,                                     # drop a default
-    "joint_vel": {{"func": "joint_vel_l2", "weight": -1e-4}},  # add a library term
-    "lean_forward": {{"weight": 0.5, "params": {{"target": 0.1}}}},  # add term_lean_forward below
-}}
-
-def term_lean_forward(env, target):
-    pitch = -env.robot.projected_gravity_b[:, 0]
-    return torch.exp(-((pitch - target) ** 2) / 0.01)
-
-Positive weights reward, negative weights penalise (penalty functions return
-positive magnitudes). Custom term_<name>(env, **params) functions return a
-Tensor[num_envs]; in scope: torch, math, env (num_envs, device, step_dt,
-episode_length_buf, robot.joint_pos / joint_vel / root_link_lin_vel_b /
-root_link_ang_vel_b / projected_gravity_b, action, prev_action, command(name),
-sensor(name), joint_ids(regex), body_ids(regex)). Prefer default and library terms.
-A default term's func cannot be replaced; drop it and add yours under a new name.
-
-The task's default terms:
-{rows}
-
-Library functions you can add with "func":
-{lib}
-
-How each signal maps:
-{signals}"""
+    fills = {"task_id": str(task_id or ""), "task_name": str(gym.get("name", "")),
+             "default_terms": "\n".join(_term_row(d) for d in gym.get("reward_defaults") or []) or "(none known)",
+             "library": lib or "(none known)"}
+    return re.sub(r"\{\{(\w+)\}\}", lambda m: fills.get(m.group(1), m.group(0)), t["body"]).strip()
 
 
-def _duck_target(task_id, gym, library):
-    return _mjlab_target("microduck", task_id, gym, library,
-                         "a small bipedal robot", DUCK_SIGNALS)
+def exact_checks(code, gym):
+    """An exact design lists every task term, with a weight unless dropped, and no fixed params."""
+    design = mjlab_reward_design.compile_design("<spec>", code)
+    if not design.exact:
+        return ["set EXACT = True and list the whole reward in TERMS"]
+    problems = []
+    for d in gym.get("reward_defaults") or []:
+        name = d["name"]
+        if name not in design.terms:
+            problems.append(f"task term {name!r} is missing from TERMS; keep it with its weight or set it to None")
+            continue
+        spec = design.terms[name]
+        if spec is None:
+            continue
+        if "weight" not in spec:
+            problems.append(f"TERMS[{name!r}] needs its weight (the task's is {d.get('weight')})")
+        fixed = set((d.get("params") or {})) - {k for k, v in (d.get("params") or {}).items() if plain_value(v)}
+        restated = sorted(fixed & set(spec.get("params") or {}))
+        if restated:
+            problems.append(f"TERMS[{name!r}] restates fixed params {restated}; leave them out")
+    return problems
 
 
-def duck_effective_weights(code, gym):
+def mjlab_effective_weights(code, gym):
     """``{term: weight or None if dropped}`` after applying the design to the defaults."""
     design = mjlab_reward_design.compile_design("<spec>", code)
-    weights = {d["name"]: d.get("weight") for d in gym.get("reward_defaults") or []}
+    weights = {d["name"]: None if design.exact else d.get("weight") for d in gym.get("reward_defaults") or []}
     for name, spec in design.terms.items():
         if spec is None:
             weights[name] = None
         elif "weight" in spec:
             weights[name] = spec["weight"]
+        elif design.exact:
+            weights[name] = next((d.get("weight") for d in gym.get("reward_defaults") or [] if d["name"] == name), None)
     return weights
 
 
-def duck_checks(spec, code, rationale, gym):
-    weights = duck_effective_weights(code, gym)
+def mjlab_checks(spec, code, rationale, gym):
+    weights = mjlab_effective_weights(code, gym)
     want = {"encourage": 1, "discourage": -1, "never": -1}
     problems = []
     for r in rationale:
@@ -324,31 +353,11 @@ def duck_checks(spec, code, rationale, gym):
     return problems
 
 
-def duck_lint(code, gym, library):
+def mjlab_lint(code, gym, library):
     r = mjlab_reward_design.lint(
         code, [d["name"] for d in gym.get("reward_defaults") or []] or None,
         [f["name"] for f in library] or None)
     return [] if r["ok"] else [r["error"]]
-
-
-BENI_SIGNALS = {
-    "progress": "track_linear_velocity / track_angular_velocity (velocity) or jump height progress",
-    "heading": "track_angular_velocity, or a term on base orientation / gimbal",
-    "speed": "the commanded velocity (or jump command) sets the target; reward tracking it",
-    "stability": "upright / orientation / angular-velocity penalties from beni_rl.mdp",
-    "termination": "the task ends episodes on falls, which forfeits the rest of the episode's "
-                   f"reward; a Never item met by that alone cites the term {EPISODE_END!r}",
-    "smoothness": "action_rate_l2 and related beni_rl terms",
-    "effort": "library terms on joint torques / wheel effort",
-    "clearance": "joint / wheel limit terms",
-    "contact": "recovery / jump contact terms from beni_rl.recovery and beni_rl.jump",
-    "time": "per-step terms already accrue every step of an episode",
-}
-
-MJLAB_TARGETS = {
-    "microduck": ("a small bipedal robot", DUCK_SIGNALS),
-    "openbeni": ("a 7-DoF wheel-legged jumper", BENI_SIGNALS),
-}
 
 
 # --- dispatch ------------------------------------------------------------------
@@ -356,23 +365,24 @@ MJLAB_TARGETS = {
 def target_prompt(robot, *, gym=None, library=None, task_id=None):
     if robot == "roboracer":
         return _car_target()
-    desc, sigs = MJLAB_TARGETS.get(robot, ("an mjlab robot", DUCK_SIGNALS))
-    return _mjlab_target(robot, task_id, gym or {}, library or [], desc, sigs)
+    return _mjlab_target(robot, task_id, gym or {}, library or [])
 
 
 def validate(robot, spec, code, *, rationale=(), unsupported=(), gym=None, library=None):
     """``[]`` or the problems to fix: lint first, then coverage and behaviour checks."""
-    problems = car_lint(code) if robot == "roboracer" else duck_lint(code, gym or {}, library or [])
+    problems = car_lint(code) if robot == "roboracer" else mjlab_lint(code, gym or {}, library or [])
     if problems:
         return problems
     problems = check_coverage(spec, rationale, unsupported)
     if robot == "roboracer":
         problems += car_checks(spec, code)
     else:
-        problems += duck_checks(spec, code, rationale, gym or {})
+        if _template(robot)["exact"] and (gym or {}).get("reward_defaults"):
+            problems += exact_checks(code, gym)
+        problems += mjlab_checks(spec, code, rationale, gym or {})
     return problems
 
 
 def lint(robot, code, *, gym=None, library=None):
     """Loader check only, for hand-edited code."""
-    return car_lint(code) if robot == "roboracer" else duck_lint(code, gym or {}, library or [])
+    return car_lint(code) if robot == "roboracer" else mjlab_lint(code, gym or {}, library or [])

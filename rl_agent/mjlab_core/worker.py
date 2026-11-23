@@ -22,6 +22,7 @@ if str(_RL_AGENT) not in sys.path:
     sys.path.insert(0, str(_RL_AGENT))
 
 import job_queue  # noqa: E402
+import reward_tests  # noqa: E402
 from mjlab_core import launch as core_launch  # noqa: E402
 from mjlab_core import stage_settings  # noqa: E402
 from specs import spec as reward_spec  # noqa: E402
@@ -109,6 +110,9 @@ class MjlabRobotConfig:
     progress_write_s: float = 5.0
     stop_grace_s: float = 30.0
     log_prefix: Optional[str] = None
+    reward_design_module: Optional[str] = None
+    register_modules: tuple = ()
+    reward_test_timeout_s: float = 900.0
 
     @property
     def log_root(self) -> pathlib.Path:
@@ -752,9 +756,49 @@ class MjlabWorker:
         if status == "IN_PROGRESS":
             self.update_job(job_id, status="DONE")
 
+    def run_reward_test(self, test):
+        out_dir = self.cfg.job_log_dir / "reward_tests"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stem = out_dir / str(test["_id"])
+        # Unity tasks train on their mjlab twin's config, so test on the twin.
+        gym = self.db.gyms.find_one({"_id": f"{self.cfg.robot}:{test['task_id']}"}, {"mjlab_task_id": 1}) or {}
+        task_id = gym.get("mjlab_task_id") or test["task_id"]
+        argv = [sys.executable, str(pathlib.Path(__file__).resolve().parent / "reward_test.py"),
+                task_id, "--steps", str(test.get("steps") or reward_tests.STEPS),
+                "--reward-design-module", self.cfg.reward_design_module,
+                "--out", f"{stem}.json", "--register", *self.cfg.register_modules]
+        for side in ("candidate", "reference"):
+            if test.get(side):
+                pathlib.Path(f"{stem}.{side}.json").write_text(json.dumps(test[side]))
+                argv[3:3] = [f"--{side}", f"{stem}.{side}.json"]
+        with open(f"{stem}.log", "w") as log:
+            proc = subprocess.run(argv, cwd=self.cfg.workdir, stdout=log, stderr=subprocess.STDOUT,
+                                  timeout=self.cfg.reward_test_timeout_s)
+        if proc.returncode != 0 or not pathlib.Path(f"{stem}.json").exists():
+            tail = pathlib.Path(f"{stem}.log").read_text()[-1500:]
+            raise RuntimeError(f"reward test exited {proc.returncode}:\n{tail}")
+        return json.loads(pathlib.Path(f"{stem}.json").read_text())
+
+    def reward_test_loop(self):
+        """Run reward tests beside training; they are short and stay out of the job queue."""
+        if not self.cfg.reward_design_module:
+            return
+        requeued = reward_tests.requeue_interrupted(self.db, self.cfg.robot)
+        if requeued:
+            print(f"[{self.cfg.tag}] requeued {requeued} interrupted reward test(s)", flush=True)
+        log = lambda line: print(f"[{self.cfg.tag}] {line}", flush=True)  # noqa: E731
+        while not self.stopping.is_set():
+            try:
+                if not reward_tests.run_one(self.db, self.cfg.robot, self.run_reward_test, log):
+                    self.stopping.wait(self.cfg.poll_s)
+            except Exception as exc:  # noqa: BLE001
+                log(f"reward test loop: {exc}")
+                self.stopping.wait(self.cfg.poll_s)
+
     def run_forever(self):
         signal.signal(signal.SIGTERM, lambda *_: self.stopping.set())
         job_queue.start_heartbeat(self.db, self.cfg.robot)
+        threading.Thread(target=self.reward_test_loop, name="reward-tests", daemon=True).start()
         self.sync_gyms()
         print(f"[{self.cfg.tag}] polling for {self.cfg.robot} jobs", flush=True)
         waiting_reason = None

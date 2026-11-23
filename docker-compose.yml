@@ -238,7 +238,7 @@ services:
         target: /tmp
     command: sh -c "cd /dashboard && npm start"
 
-  # ---- MadScientist agent -------------------------------------------------
+  # ---- SMART-E agent -------------------------------------------------
   #
   # Autonomous research + proposal + implementation agent. Three workers
   # (researcher, judge, orchestrator) backed by Mongo's `proposals`

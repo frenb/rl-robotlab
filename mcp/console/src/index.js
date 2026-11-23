@@ -23,7 +23,7 @@ export function createServer() {
     { name: 'roboracer-console', version: '0.1.0' },
     {
       instructions: `Operates the rl-robotlab training console at ${BASE_URL}: job queue, models, leaderboard and analysis, `
-        + 'reward and experiment designs, gyms, demos, the MadScientist research agent, gym GitHub releases, and the '
+        + 'reward and experiment designs, gyms, demos, the SMART-E research agent, gym GitHub releases, and the '
         + 'Unity car clients on this host. Two robots share the queue: roboracer (car, Unity + SAC; the default) and '
         + 'microduck (mjlab + PPO, run by the duck worker). Jobs, models, gyms, reward and experiment designs and logs take '
         + 'a robot argument; the weakness map, demos, releases and Unity tools are roboracer only. '

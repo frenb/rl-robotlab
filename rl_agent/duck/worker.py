@@ -42,6 +42,7 @@ CONFIG = _core.MjlabRobotConfig(
     checkpoint_field="duck_checkpoint",
     iteration_field="duck_iteration",
     log_prefix="duck-worker",
+    reward_design_module="duck.reward_design",
 )
 
 

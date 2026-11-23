@@ -1,6 +1,6 @@
 """Robot-agnostic reward specs: a Markdown document that compiles per robot.
 
-A spec says in prose what the robot should learn; a compiler (Mad Scientist's
+A spec says in prose what the robot should learn; a compiler (SMART-E's
 ``spec_compiler``) turns that prose into each robot's native reward design,
 and the compiled code is kept in the same document:
 

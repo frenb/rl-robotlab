@@ -29,7 +29,7 @@ user sees 15 tabs and two TensorBoards).
 - **Curriculum author**: sequences stages, sets gates, handles failed gates.
 - **Designer**: edits gyms, rewards, experiment designs, reward specs and demos.
 - **Deployer**: exports a model and ships it to a real robot or Unity client.
-- **Overseer**: reviews and approves the MadScientist agent's proposals.
+- **Overseer**: reviews and approves the SMART-E agent's proposals.
 - **Agents (MCP console)**: the same operations through tools; must stay supported.
 
 ## 3. User journeys
@@ -103,10 +103,10 @@ Today: five separate tabs with different editors and patterns.
 Today: Export in Models; releases and Unity clients only via MCP or scripts.
 
 ### J10. Oversee the research agent
-1. See what MadScientist is doing now, pending decisions, and the outcomes of past proposals (linked to their runs).
+1. See what SMART-E is doing now, pending decisions, and the outcomes of past proposals (linked to their runs).
 2. Approve, reject, defer or edit with context (diff, cost, expected effect).
 
-Today: Mad Scientist tab; outcomes not linked to runs or comparisons.
+Today: SMART-E tab; outcomes not linked to runs or comparisons.
 
 ### J11. Operate the platform
 1. Health of workers, Unity clients, queue, disk and Mongo.
@@ -128,7 +128,7 @@ roboracer / openbeni / microduck) and a left sidebar:
 | Curricula | Curricula | Builder with live validation, run timeline per stage, gate details, retry/skip |
 | Design | Gyms, Rewards, Reward designs, Reward specs, Experiment designs, Demos | One studio with consistent list → detail → edit, plus "used by N runs" |
 | Insights | Weakness | Weakness map (car), difficult sections, future per-robot analyses |
-| Lab | Mad Scientist | Activity, decisions, outcomes linked to runs |
+| Lab | SMART-E | Activity, decisions, outcomes linked to runs |
 | System | logs, MCP-only bits | Queue, workers, Unity clients, releases, service logs, storage |
 
 Principles: every object has a URL; any list can feed Compare; defaults first,
@@ -211,7 +211,7 @@ old tabs it replaces. Every phase ends usable on its own.
 | 2. Compare (done) | `/app/compare?runs=…&models=…` (up to 12 runs of any robots; a model brings in its run) from the runs bulk bar, a run page, the classic Models tab or Add runs; overlaid curves with `@reward` / `@length` aliases across robots, smoothing and step or wall-time x axis; settings diff with only-differences and a reward-code line diff; eval table pooling car trials (Welch's t-test, 95% CI, Hedges' g against a chosen baseline, per curriculum stage) and mjlab EVAL aggregates; clips synced by iteration; all state in the URL; `GET /api/v1/compare` | J5 for all robots; TensorBoard process (and port 6006), compare bucket, `/set_tb_compare_jobs`, the TensorBoard tab and the Analysis tab removed (`/analysis` redirects to Compare); MCP `compare_in_tensorboard` replaced by `compare_link` |
 | 3. Models & evals (done) | `/app/models`: checkpoints per robot (all, evaluated or promoted; course or task, search, a run's checkpoints) with eval summary and spec compatibility; bulk evaluate, ONNX export and video render (mjlab), compare and delete; leaderboard per robot pooling car trials per model (goals, steps per goal, crashes, return..., 95% CI, min trials, course, ordinary evals or one sweep stage) or ranking mjlab EVAL aggregates per task; `/app/models/:id` with pooled evals, eval jobs, curriculum gate checks, rank, lineage and the run's other checkpoints, observation/action specs and ONNX download, reward code, notes, promote (one per robot, `models.promoted_at`); an eval launcher that dry-runs every model first (car EVALs take the model's course and recorded designs via `model_id`; full curriculum sweeps; mjlab robots and steps); `GET /api/v1/models`, `/models/:id`, `/leaderboard`, `PATCH /models/:id`, `POST /models/:id/promote`, `DELETE /models/:id`, `POST /models/delete` | J6 and the export half of J9; the Models and Leaderboard tabs replaced by one embedded Models tab (`/models` and `/leaderboard` redirect); MCP `promote_model` |
 | 4. Curricula & design (done) | `/app/curricula`: curricula per robot with their runs; a builder (form or JSON) with stage settings from the robot's manifest, inherited values shown, starting point and carry, gate conditions, retries, live validation against the server, duplicate, archive and start (from a stage, queue position); `/app/curricula/runs/:id` stage timeline with each attempt's train and gate-eval jobs, gate metrics against thresholds, checkpoints, and cancel, retry, skip (a failed gate) or delete. `/app/design`: reward designs (CodeMirror, lint, mjlab term reference with task defaults and library insertable into `TERMS`), reward specs (Markdown, per-robot compiled code, compile review with rationale and diff, accept/discard/keep, strict mode), experiment designs (form from the robot's schema, overrides only), gyms (launch defaults; worker-registered tasks read-only) and demos; each with what uses it (runs, models, curricula, derived designs) and the versions runs trained with, diffable against the current one; `GET /api/v1/curricula`, `/curriculum-runs`, `POST /curriculum-runs/:id/actions`, `GET /api/v1/designs/:kind[/:id[/versions/:v]]` | J7, J8; the Rewards, Experiment Design, Curricula, Gyms and Demos tabs replaced by embedded Curricula and Design tabs; the old pages redirect (with `?id=`) |
-| 5. Lab, insights, system (done) | `/app/lab`: what awaits a decision (approve, defer, reject, edit before approving, with judge concerns and cost), proposals in flight, outcomes (verdict, raw delta against the criterion, per-arm statistics) and the agents' activity feed; `/app/lab/:id` with the arms' runs and scored models, compare links, implementation log, papers, judge review and audit trail. `/app/insights`: a car run's track coloured by weakness, crashes, slowness, pre-crash risk or traffic, with hotspots, goal gates, hardest gates and sections (Wilson ranges) and a start-gate suggestion. `/app/system`: worker heartbeats and running jobs, queue switch, disk and Mongo, Unity clients' desired gym, GitHub releases, workers' live output. `/api/v1/lab`, `/insights/weakness`, `/insights/gates`, `/system`, `/system/logs/:service`, `/system/releases` | J9–J11; Golden Layout and the classic pages removed (their URLs redirect into `/app`), with the 8080 log socket and 8082 data socket; MCP queue, log, weakness and MadScientist tools on `/api/v1`. Unity processes, gym builds and release uploads stay host-side MCP tools (the container can't see them) |
+| 5. Lab, insights, system (done) | `/app/lab`: what awaits a decision (approve, defer, reject, edit before approving, with judge concerns and cost), proposals in flight, outcomes (verdict, raw delta against the criterion, per-arm statistics) and the agents' activity feed; `/app/lab/:id` with the arms' runs and scored models, compare links, implementation log, papers, judge review and audit trail. `/app/insights`: a car run's track coloured by weakness, crashes, slowness, pre-crash risk or traffic, with hotspots, goal gates, hardest gates and sections (Wilson ranges) and a start-gate suggestion. `/app/system`: worker heartbeats and running jobs, queue switch, disk and Mongo, Unity clients' desired gym, GitHub releases, workers' live output. `/api/v1/lab`, `/insights/weakness`, `/insights/gates`, `/system`, `/system/logs/:service`, `/system/releases` | J9–J11; Golden Layout and the classic pages removed (their URLs redirect into `/app`), with the 8080 log socket and 8082 data socket; MCP queue, log, weakness and SMART-E tools on `/api/v1`. Unity processes, gym builds and release uploads stay host-side MCP tools (the container can't see them) |
 
 Rough size: phase 0 is the riskiest (data pipeline); phases 1–2 deliver most
 of the value for new users.

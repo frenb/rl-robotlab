@@ -11,7 +11,7 @@ const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, 'a 24-character proposal 
 
 export function register(server) {
   defineTool(server, 'list_proposals', {
-    title: 'List MadScientist proposals',
+    title: 'List SMART-E proposals',
     description: 'Lab page: research proposals, most recently updated first (awaiting-decision ones oldest first), each with '
       + 'its verdict and the status of its training runs.',
     readOnly: true,
@@ -34,7 +34,7 @@ export function register(server) {
   }, async ({ id }) => get(`/api/v1/lab/proposals/${id}`));
 
   defineTool(server, 'get_madscientist_activity', {
-    title: 'MadScientist activity feed',
+    title: 'SMART-E activity feed',
     description: 'Recent audit events across all proposals (or one), newest first.',
     readOnly: true,
     input: {

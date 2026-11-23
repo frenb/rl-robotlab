@@ -57,9 +57,11 @@ Instead of duplicating `rl_agent/duck/{worker,gyms,reward_design,experiment_desi
 - **Dashboard (`/get_robots`):** Replace `isDuckRow = (r.robot !== 'roboracer')` and hardcoded `['roboracer', 'microduck']` lists across `dashboard/{jobs,models,gyms,reward_designs,experiment_designs,reward_specs}.html` and `dashboard/components.js` with capability flags from `db.robots` (`engine`, `supports.*`). Register each robot's media root under `/media` in `dashboard/src/server.ts`.
 - **MCP Console (`mcp/console/src/`):** Source the `robot` enum from the robot registry/config so `list_jobs`, `create_job`, `list_models`, `list_gyms`, `get_experiment_design_schema`, `tail_trainer_log`, and `eval_models` support `openbeni` (and future robots) without per-tool special cases.
 
-### 4. Reward Specs (`rl_agent/specs/targets.py`)
+### 4. Reward Specs (`robots/<robot>/reward_target.md`)
 
-Add an `openbeni` target alongside `roboracer` and `microduck` so robot-agnostic Markdown Reward Specs compile, lint, and verify coverage across all three robots.
+Each mjlab robot brings a reward compile template, `robots/<robot>/reward_target.md`: frontmatter (`format: mjlab_terms`, `exact: true`, `description`) and the prompt the spec compiler reads. The prompt covers the robot, the TERMS format with a worked example, the rules, and how each spec signal (progress, stability, contact, ...) maps onto its terms. `{{task_id}}`, `{{task_name}}`, `{{default_terms}}` and `{{library}}` are filled from the spec's `<robot>_task` gym and the robot's reward library (`rl_agent/specs/targets.py`). An exact template asks for the whole reward (`EXACT = True`, every task term listed with its weight and plain params), and validation enforces it, so a published design doesn't shift when the task's defaults change upstream. A new mjlab robot needs only this file; `roboracer`'s target stays in code.
+
+`python -m rl_agent.madscientist.convert_designs --task <robot>:<TASK>` writes a spec for a task's built-in reward (`source_task: <robot>:<TASK>`), compiles it, and tests it against the robot's passthrough design before publishing.
 
 ---
 
@@ -94,7 +96,7 @@ Add an `openbeni` target alongside `roboracer` and `microduck` so robot-agnostic
    - Expose jump curriculum fields (`jump_warmup_iters`, `jump_ramp_iters`, `jump_probability`) in `experiment_design` and seed `third_party/open-beni/assets/models/policy.pt` as a baseline model so Stage 2 can also start immediately.
 3. **Reward Designs & Reward Specs:**
    - Seed `openbeni-passthrough`, register `beni_rl.mdp` / `beni_rl.recovery` / `beni_rl.jump` in `reward_design`, and ensure edits to wrapped jump terms (`jump.flat_reward`, `jump.contact_penalty`, `jump.jump_position_limits`) update inner weights/params cleanly without dropping the wrappers.
-   - Add the `openbeni` target to `rl_agent/specs/targets.py`.
+   - Add `robots/openbeni/reward_target.md` (done; see Part 1 §4).
 
 ### Phase D — Dashboard, MCP & CI Generalization
 

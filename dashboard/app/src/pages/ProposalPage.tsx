@@ -350,11 +350,11 @@ function Papers({ data }: { data: ProposalDetail }) {
 
 function Judge({ data }: { data: ProposalDetail }) {
   const jr = data.doc.judge_review;
-  if (!jr) return <Section title="Judge review"><p className="text-sm text-muted-foreground">Not judged yet.</p></Section>;
+  if (!jr) return <Section title="JUDG-E review"><p className="text-sm text-muted-foreground">Not judged yet.</p></Section>;
   const scores = Object.entries(jr.scores ?? {}).sort(([a], [b]) => a.localeCompare(b));
   return (
     <Section
-      title="Judge review"
+      title="JUDG-E review"
       description={[jr.judge_model, jr.rubric_version != null ? `rubric v${jr.rubric_version}` : null, jr.judge_cost_usd != null ? usd(jr.judge_cost_usd, 4) : null, jr.judged_at ? timeAgo(jr.judged_at) : null].filter(Boolean).join(' · ')}
     >
       <div className="flex flex-col gap-3">

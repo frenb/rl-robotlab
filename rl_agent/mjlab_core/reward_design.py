@@ -51,6 +51,9 @@ class Design:
     name: str
     terms: dict
     funcs: dict
+    # EXACT = True: TERMS lists the whole reward, so default terms it doesn't
+    # mention are dropped instead of kept.
+    exact: bool = False
 
 
 def _is_number(value):
@@ -124,6 +127,9 @@ def compile_design(name, code):
         raise RewardDesignError(
             f"Reward design {name!r} must define TERMS as a dict "
             "(TERMS = {} trains on the task's defaults)")
+    exact = namespace.get("EXACT", False)
+    if not isinstance(exact, bool):
+        raise RewardDesignError(f"Reward design {name!r}: EXACT must be True or False")
     funcs = {k: v for k, v in namespace.items() if k.startswith(TERM_PREFIX) and callable(v)}
     for key, spec in terms.items():
         if not isinstance(key, str) or not key.isidentifier():
@@ -136,7 +142,7 @@ def compile_design(name, code):
             f"Reward design {name!r} defines {', '.join(unused)} but TERMS never uses "
             f"{'it' if len(unused) == 1 else 'them'}; add e.g. "
             f"TERMS[{unused[0][len(TERM_PREFIX):]!r}] = {{'weight': 1.0}}")
-    return Design(name=name, terms=terms, funcs=funcs)
+    return Design(name=name, terms=terms, funcs=funcs, exact=exact)
 
 
 def lint(code, default_terms=None, library=None):
@@ -181,6 +187,8 @@ def plan_changes(design, default_terms, library=None):
             elif library is not None and func not in library:
                 raise RewardDesignError(f"TERMS[{name!r}].func: no library reward named {func!r}")
             plan["add"].append(name)
+    if design.exact:
+        plan["drop"] += sorted(set(default_terms) - set(design.terms))
     return plan
 
 
@@ -218,7 +226,10 @@ def _accepted_params(func):
     return {p.name: p for p in params[1:]}
 
 
-def _convert(name, func, current, new):
+def _convert(name, func, current, new, fill_defaults=True):
+    """Merge ``new`` params into ``current``. ``fill_defaults`` also copies the
+    function's entity-config defaults into params, where mjlab resolves them;
+    an existing term keeps its unresolved defaults unless a key is edited."""
     accepted = _accepted_params(func)
     out = dict(current)
     if accepted is not None:
@@ -229,7 +240,8 @@ def _convert(name, func, current, new):
                 f"{', '.join(sorted(unknown))}; it takes {', '.join(accepted) or 'nothing'}")
         for key, param in accepted.items():
             default = param.default
-            if key not in out and dataclasses.is_dataclass(default) and not isinstance(default, type):
+            if (key not in out and (fill_defaults or key in new)
+                    and dataclasses.is_dataclass(default) and not isinstance(default, type)):
                 out[key] = default
         if not inspect.isclass(func):
             missing = [k for k, p in accepted.items() if p.default is p.empty
@@ -268,7 +280,14 @@ def _scheduled(curriculum_term):
     return reward, fields
 
 
-def _unschedule(env_cfg, design, plan):
+def _differs(a, b):
+    try:
+        return bool(a != b)
+    except Exception:  # noqa: BLE001 - arrays / tensors have no single truth value
+        return True
+
+
+def _unschedule(env_cfg, plan, edited):
     curriculum = getattr(env_cfg, "curriculum", None)
     if not isinstance(curriculum, dict):
         return []
@@ -278,9 +297,7 @@ def _unschedule(env_cfg, design, plan):
         if reward in plan["drop"]:
             hit = True
         elif reward in plan["override"]:
-            spec = design.terms[reward]
-            edited = set(spec.get("params", {})) | ({"weight"} if "weight" in spec else set())
-            hit = bool(fields & edited)
+            hit = bool(fields & edited.get(reward, set()))
         else:
             hit = False
         if hit:
@@ -302,11 +319,19 @@ def apply(design, env_cfg, catalog=None, library_modules=(), term_cfg_cls=None):
 
     for name in plan["drop"]:
         del rewards[name]
+    # Restating a value the term already has is not an edit, so it keeps any
+    # reward curriculum that schedules it (exact designs restate everything).
+    edited = {}
     for name in plan["override"]:
         spec, term = design.terms[name], rewards[name]
+        changed = edited.setdefault(name, set())
         if "params" in spec:
-            term.params = _convert(name, term.func, term.params or {}, spec["params"])
-        if "weight" in spec:
+            current = term.params or {}
+            params = _convert(name, term.func, current, spec["params"], fill_defaults=False)
+            changed.update(k for k in spec["params"] if k not in current or _differs(params[k], current[k]))
+            term.params = params
+        if "weight" in spec and float(spec["weight"]) != term.weight:
+            changed.add("weight")
             term.weight = float(spec["weight"])
     for name in plan["add"]:
         spec = design.terms[name]
@@ -320,7 +345,7 @@ def apply(design, env_cfg, catalog=None, library_modules=(), term_cfg_cls=None):
             func = catalog[func_name]
             params = _convert(name, func, {}, params)
         rewards[name] = term_cfg_cls(func=func, weight=float(spec["weight"]), params=params)
-    plan["removed_curricula"] = _unschedule(env_cfg, design, plan)
+    plan["removed_curricula"] = _unschedule(env_cfg, plan, edited)
     return plan
 
 

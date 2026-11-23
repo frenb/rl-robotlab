@@ -1,4 +1,4 @@
-// The MadScientist research agent (rl_agent/madscientist): its proposals, the
+// The SMART-E research agent (rl_agent/madscientist): its proposals, the
 // decisions waiting on the user, the runs each approved proposal queued and
 // how they came out. Statuses mirror rl_agent/madscientist/constants.py:
 //   pending_judge -> pending_user (or rejected) -> approved -> implementing

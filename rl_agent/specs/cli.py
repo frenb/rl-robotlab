@@ -23,6 +23,7 @@ def summary(spec):
         "name": spec.name,
         "kind": spec.frontmatter.get("kind"),
         "description": spec.frontmatter.get("description", ""),
+        "source_design": spec.frontmatter.get("source_design"),
         "goal": spec.section("goal"),
         "robots": spec.robots,
         "microduck_task": spec.setting("microduck", "microduck_task"),

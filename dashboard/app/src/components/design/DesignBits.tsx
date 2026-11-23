@@ -11,7 +11,6 @@ import { RobotBadge, runTitle, StatusBadge } from '../RunBits';
 import { Badge, Button, Card, CardHeader, Empty, Input, Spinner } from '../ui';
 
 export const DESIGN_TABS = [
-  { slug: 'rewards', label: 'Reward designs', kind: 'reward_designs' },
   { slug: 'specs', label: 'Reward specs', kind: null },
   { slug: 'experiments', label: 'Experiment designs', kind: 'experiment_designs' },
   { slug: 'gyms', label: 'Gyms', kind: 'gyms' },

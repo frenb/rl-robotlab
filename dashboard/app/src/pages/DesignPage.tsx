@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DESIGN_TABS, DesignList, usedText, type DesignTab, type ListItem } from '../components/design/DesignBits';
 import { DemoEditor } from '../components/design/DemoEditor';
 import { ExperimentDesignEditor } from '../components/design/ExperimentDesignEditor';
 import { CAR, GymEditor } from '../components/design/GymEditor';
-import { RewardDesignEditor } from '../components/design/RewardDesignEditor';
 import { compileTag, RewardSpecEditor, STATUS, useRewardSpecs } from '../components/design/RewardSpecEditor';
 import { toast } from '../components/feedback';
 import { Badge, Select } from '../components/ui';
@@ -38,7 +37,7 @@ function useDesignList<K extends DesignKind>(kind: K, robot: string, archived: b
 export function DesignPage() {
   const params = useParams({ strict: false }) as { tab?: string; itemId?: string };
   const search = useSearch({ strict: false }) as DesignSearch;
-  const tab: DesignTab = DESIGN_TAB_SLUGS.includes(params.tab as DesignTab) ? (params.tab as DesignTab) : 'rewards';
+  const tab: DesignTab = DESIGN_TAB_SLUGS.includes(params.tab as DesignTab) ? (params.tab as DesignTab) : 'specs';
   const itemId = params.itemId;
   const isNew = itemId === 'new';
   const [selectedRobot] = useSelectedRobot();
@@ -46,25 +45,24 @@ export function DesignPage() {
   const [archived, setArchived] = useState(false);
   const robot = selectedRobot;
   const newRobot = search.robot || robot || robots?.[0]?.id || CAR;
+  const navigate = useNavigate();
 
-  const rewards = useDesignList('reward_designs', robot, archived, tab === 'rewards');
   const experiments = useDesignList('experiment_designs', robot, archived, tab === 'experiments');
   const gyms = useDesignList('gyms', robot, archived, tab === 'gyms');
   const demos = useDesignList('demos', robot, archived, tab === 'demos');
   const specs = useRewardSpecs();
 
+  // Reward designs are published from reward specs: old /design/rewards links open the spec.
+  useEffect(() => {
+    if (params.tab !== 'rewards' || (itemId && !specs.data)) return;
+    const fromId = itemId?.startsWith('spec:') ? itemId.split(':')[1] : undefined;
+    const spec = fromId ?? specs.data?.specs.find((s) => itemId && s.summary?.source_design === itemId)?._id;
+    navigate(spec ? { to: '/design/$tab/$itemId', params: { tab: 'specs', itemId: spec }, search: {}, replace: true }
+      : { to: '/design/$tab', params: { tab: 'specs' }, search: {}, replace: true });
+  }, [params.tab, itemId, specs.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const list = useMemo((): { items: ListItem[]; loading: boolean; error: unknown } => {
     const used = (u: DesignRows[DesignKind]['used']) => <span>{usedText(u)}</span>;
-    if (tab === 'rewards') {
-      return {
-        loading: rewards.isLoading, error: rewards.error,
-        items: (rewards.data ?? []).slice().sort(byUse).map((d) => ({
-          id: d.id, title: d.name ?? d.id, robot: d.robot, archived: d.archived, description: d.description,
-          meta: <><span>v{d.version}</span>{used(d.used)}</>,
-          badges: <>{d.canonical && <Badge tone="blue">default</Badge>}{d.spec_id && <Badge tone="violet">spec</Badge>}</>,
-        })),
-      };
-    }
     if (tab === 'experiments') {
       return {
         loading: experiments.isLoading, error: experiments.error,
@@ -108,7 +106,7 @@ export function DesignPage() {
         })}</> : <span className="text-rose-600 dark:text-rose-400">{s.parse_error ?? 'unreadable'}</span>,
       })),
     };
-  }, [tab, rewards, experiments, gyms, demos, specs, archived, robot]);
+  }, [tab, experiments, gyms, demos, specs, archived, robot]);
 
   const current = DESIGN_TABS.find((t) => t.slug === tab)!;
   const id = isNew || !itemId ? null : itemId;
@@ -151,13 +149,11 @@ export function DesignPage() {
         </aside>
         <section className={cn('min-w-0 flex-1 overflow-y-auto', !itemId && 'hidden md:block')}>
           <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4 sm:p-6">
-            {itemId && isNew && (tab === 'rewards' || tab === 'experiments') && !search.from && (
+            {itemId && isNew && tab === 'experiments' && !search.from && (
               <NewRobotPicker robot={newRobot} tab={tab} />
             )}
             {!itemId ? (
               <Placeholder tab={tab} count={list.items.length} label={current.label} />
-            ) : tab === 'rewards' ? (
-              <RewardDesignEditor id={id} robot={newRobot} from={search.from} />
             ) : tab === 'experiments' ? (
               <ExperimentDesignEditor id={id} robot={newRobot} from={search.from} />
             ) : tab === 'gyms' ? (
@@ -175,8 +171,7 @@ export function DesignPage() {
 }
 
 const ABOUT: Record<DesignTab, string> = {
-  rewards: 'Python that shapes what a run is rewarded for. Each save is a new version; runs and models keep the code they trained with.',
-  specs: 'Plain-language reward goals the MadScientist compiles into each robot\u2019s reward design, which you review before it\u2019s used.',
+  specs: 'Plain-language reward goals SMART-E compiles into each robot\u2019s reward code. Each compile is tested against the design it replaces over 100 steps, and you review it before runs can use it.',
   experiments: 'Trainer settings that differ from the defaults: learning rates, buffer sizes, domain randomisation and the like.',
   gyms: 'The environments runs train in: Unity builds for the car, registered tasks for the other robots, with the designs each starts from.',
   demos: 'Recorded expert driving the car can pretrain on or replay from.',

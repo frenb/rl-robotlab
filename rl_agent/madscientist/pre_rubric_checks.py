@@ -58,7 +58,7 @@ REWARD_INVARIANT_METRICS = (
 )
 
 
-# Code-path substrings that a MadScientist proposal must NEVER mention
+# Code-path substrings that a SMART-E proposal must NEVER mention
 # editing in its code_changes_summary. These are the trainer's safety
 # net + the dashboard (which is human-maintained). Pre-rubric check F
 # rejects any proposal whose summary mentions any of these.

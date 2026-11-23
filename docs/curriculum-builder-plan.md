@@ -30,7 +30,7 @@ It does *not* own mechanisms that run *within* one stage as part of an algorithm
 | `roboracer` | Track-geometry ladder inside one TRAIN job | `curriculum_stages` / `curriculum_start_stage` experiment-design fields → `CurriculumScheduler` in `rl_agent/robotaxi.py`; `_apply_stage` reconfigures Unity's `TrackGenerator` live | Gate: top-3 goals/ep of the latest greedy eval ≥ `advance_goals` for `consecutive` cycles. 4 active experiment designs use it. |
 | `roboracer` | Same stage list read by other features | `_resolve_eval_curriculum_stages` / `_eval_over_curriculum` (EVAL `eval_all_stages`, Models-tab Curriculum sweep), DEMO recording, dashboard (`jobs.html`, `models.html`, `experiment_designs.html`, `components.js`, `server.ts` schema fallback), `dashboard/tools/audit_experiment_designs.js`, MCP `create_job` (`eval_all_stages`), seed data (`scripts/install/seed/seed.json`) | All read stages via the job's experiment design. |
 | `roboracer` | Manual stage picker | Unity `CurriculumStageButtons` (key `C`) | Trainer-less debug convenience. |
-| `roboracer` | Curricula as sequences of jobs | MadScientist (`researcher.py`) proposes "arms/jobs with decreasing `corner_radius`" | Ad hoc, no runner. |
+| `roboracer` | Curricula as sequences of jobs | SMART-E (`researcher.py`) proposes "arms/jobs with decreasing `corner_radius`" | Ad hoc, no runner. |
 | `openbeni` / `microduck` | Warm start between jobs | `init_checkpoint` on a job (`mjlab_core/launch.py`), shape check `check_warm_start` | No runner, no gates. |
 
 ---
@@ -121,7 +121,7 @@ The training outcome of existing car curricula should match today's; what change
 3. **Gate early stop in the car trainer.** `CurriculumScheduler` is replaced by a gate check at each eval cycle using the same signal (top-3 goals/ep of the latest greedy eval, `consecutive` cycles); when it passes, the job saves its final checkpoint and handoff artifacts and ends with `stop_reason: gate_passed`. `curriculum_stages_val` / `curriculum_start_stage_val` are removed; the run option `start_stage` replaces the latter.
 4. **Fixed-geometry jobs:** `corner_radius` / `chicanes_*` on an experiment design for a job with no curriculum keep working as-is for now (a single fixed stage is not a curriculum). Open question below on moving them to stage settings everywhere.
 5. **Other readers move to the curriculum:** EVAL `eval_all_stages` and the Models-tab Curriculum sweep (sweep the stages of the model's `curriculum_run_id`), DEMO recording, the dashboard job/model views, the audit tool, MCP `create_job`, and the seed data.
-6. **MadScientist** proposes curricula through the builder (create a curriculum + start a run) instead of chains of arms with decreasing `corner_radius`.
+6. **SMART-E** proposes curricula through the builder (create a curriculum + start a run) instead of chains of arms with decreasing `corner_radius`.
 7. **Unity `CurriculumStageButtons`** stays a manual debug tool, with its presets loaded from a chosen curriculum instead of hard-coded stages.
 8. **Migration script:** for each experiment design with `curriculum_stages` (4 today), create a `roboracer` curriculum with the same stages, remove the fields from the design, and record the mapping (`migrated_from_experiment_design`). Old jobs and models keep resolving their stages through that mapping for sweeps. Remove both fields from the experiment-design schema (`rl_agent/experiment_designs.py` and the `server.ts` fallback).
 9. **Parity check:** run one migrated 5-stage curriculum as 5 chained jobs with full carry, against the same design run in-job on the current code (before step 3 lands). Compare steps-to-advance per stage and final eval goals/ep; record the per-boundary startup cost from the trainer's `[startup-timing]` breakdown.
@@ -188,7 +188,7 @@ Path planning starts classical (the planner produces waypoints, the learned poli
 3. **OpenBeni low-level chain.** Command-range stage fields, velocity/recovery/jump metrics, seed `openbeni-lowlevel`. *Done when* a run goes from stage 1 to stage 4 unattended and its final model exports and evaluates.
 4. **Skill library + high-level environment.** Skill promotion, frozen low-level wrapper, `Beni-Nav-Goal-Flat` (stage 5).
 5. **Obstacles, jumping obstacles, path planning** (stages 6–8).
-6. **Dashboard Curricula tab**, MadScientist and Unity picker switched over, `microduck` stage schema.
+6. **Dashboard Curricula tab**, SMART-E and Unity picker switched over, `microduck` stage schema.
 
 Phases 2 and 3 are independent once phase 1 lands.
 

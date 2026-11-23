@@ -11,7 +11,7 @@ Server changes need a **dashboard container restart**; app changes need
 
 The app's pages: Home, Runs (queue, launch, per-run curves, logs and media),
 Compare, Models (and the leaderboard), Curricula, Design (gyms, reward and
-experiment designs, demos), Insights, Lab (MadScientist) and System. The old
+experiment designs, demos), Insights, Lab (SMART-E) and System. The old
 Golden Layout pages are gone; their URLs (`/`, `/jobs`, `/logs`, `/weakness`,
 `/madscientist`, `/models`, `/analysis`, ...) redirect to the matching `/app`
 page.
@@ -27,7 +27,7 @@ A few architectural points are worth knowing:
   still go through the classic routes in `server.ts` (`/add_*`, `/update_*`,
   `/archive_*`), which validate and lint; the app calls them directly. The MCP
   console (`mcp/console`) uses `/api/v1` for the queue, logs, weakness analysis,
-  MadScientist and model promotion, and the classic routes for the rest.
+  SMART-E and model promotion, and the classic routes for the rest.
 - **What the server can't see.** The container mounts only `./dashboard`,
   `./rl_agent`, `./robots`, `../saved_models` and the `tmpdata` volume on
   `/tmp`, with no Docker socket. Unity client processes, local gym builds and
@@ -67,7 +67,7 @@ A few architectural points are worth knowing:
 - **Eval modal stage source.** The Models page's eval "curriculum sweep" start
   and end stages come from the **selected model's experiment-design
   `curriculum_stages`**; gym docs carry no stage data.
-- **MadScientist decisions don't wake the orchestrator.** Approving sets
+- **SMART-E decisions don't wake the orchestrator.** Approving sets
   `status=approved`; the Python worker picks it up on its next poll. Email
   magic links (`/madscientist/act?token=...`) still land on the server, and its
   "Open the dashboard" button goes to `/app/lab`.

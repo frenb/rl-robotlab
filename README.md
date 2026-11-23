@@ -20,7 +20,7 @@ Build a simulated track, design rewards and experiments, train Soft Actor-Critic
 - **Real to sim with Gemini.** A phone video walking around the physical track goes to Gemini (`gemini-4-argon`), which returns a measured top-down layout. That becomes a Blender model and then a Unity gym of the real track ([`scripts/real2sim/`](scripts/real2sim/)).
 - **Sim to real by design.** The `donut_no_hint` policy sees only what the real car can measure (speed, sideslip, 29 lidar-like rays), and the simulator mirrors the JetRacer's body, camera and intrinsics. See [sim2real](docs/sim2real.md) and the [deployment plan](docs/jetracer-deployment-plan.md).
 - **An experiment platform, not a script.** A web dashboard for the job queue, reward designs written as versioned code, experiment designs, a leaderboard, statistical model comparison and a track **weakness map** that shows where a policy crashes. Everything is stored in MongoDB. See the [dashboard notes](docs/dashboard.md).
-- **Agentic research tooling.** The [Mad Scientist](docs/madscientist.md) reads arXiv and the codebase, drafts experiment proposals, has an LLM judge score them against a rubric, and queues the approved ones. An [MCP server](mcp/console/) exposes the whole console to coding agents, and [agent skills](.cursor/skills/) encode workflows such as diagnosing a run or measuring the sim-to-real observation gap.
+- **Agentic research tooling.** The [SMART-E](docs/madscientist.md) reads arXiv and the codebase, drafts experiment proposals, has an LLM judge score them against a rubric, and queues the approved ones. An [MCP server](mcp/console/) exposes the whole console to coding agents, and [agent skills](.cursor/skills/) encode workflows such as diagnosing a run or measuring the sim-to-real observation gap.
 - **A fruit fly connectome at the wheel.** As an experiment, a frozen 166,700-neuron *Drosophila* connectome drives the car through a fitted linear readout: about 7× a random policy and a tenth of SAC. See [fly brain](docs/fly-brain.md).
 - **One-command install** on Windows, with an installer that diagnoses its own failures ([InstallZero](#quickstart)).
 
@@ -40,9 +40,9 @@ The dashboard's weakness map shows where a policy struggles. Each cell blends cr
 
 ## How it fits together
 
-![Architecture: Unity gyms on the host, Docker Compose stack with ROS bridge, trainer, fly brain, MongoDB, dashboard and Mad Scientist](docs/images/readme-architecture.png)
+![Architecture: Unity gyms on the host, Docker Compose stack with ROS bridge, trainer, fly brain, MongoDB, dashboard and SMART-E](docs/images/readme-architecture.png)
 
-Unity simulators run on the Windows host, one to four in parallel. Each talks ROS-TCP to its own ROS Noetic bridge container, which the TensorFlow / tf-agents trainer reaches over gRPC. Jobs, models, designs and per-step driving logs live in MongoDB; the dashboard and the Mad Scientist work entirely through it. The [platform overview](docs/images/readme-platform-overview.png) shows the full user journey.
+Unity simulators run on the Windows host, one to four in parallel. Each talks ROS-TCP to its own ROS Noetic bridge container, which the TensorFlow / tf-agents trainer reaches over gRPC. Jobs, models, designs and per-step driving logs live in MongoDB; the dashboard and SMART-E work entirely through it. The [platform overview](docs/images/readme-platform-overview.png) shows the full user journey.
 
 ## Quickstart
 
@@ -77,11 +77,11 @@ More:
 
 ```
 rl-robotlab/
-├── rl_agent/          trainer: tf-agents SAC/AWAC, courses, curriculum, Mad Scientist, fly-brain client
+├── rl_agent/          trainer: tf-agents SAC/AWAC, courses, curriculum, SMART-E, fly-brain client
 ├── dashboard/         Node/Express web console (jobs, models, designs, analysis, weakness map)
 ├── unity/             Unity 2020.3 simulator project (original)
 ├── unity6.6/          Unity 6.6 port of the simulator; newest gyms are built from it
-├── docker/            images: ROS bridge, trainer, fly brain, Mad Scientist
+├── docker/            images: ROS bridge, trainer, fly brain, SMART-E
 ├── protos/            gRPC contracts between the trainer, ROS bridge and fly brain
 ├── mcp/console/       MCP server exposing the console to coding agents
 ├── scripts/           stack lifecycle, installer, Unity build and real2sim pipeline
@@ -91,7 +91,7 @@ rl-robotlab/
 
 ## Status
 
-Built and in daily use: the simulator, the parallel trainer, the dashboard, the curriculum, AWAC, the real-to-sim pipeline, the fly-brain driver and the installer. Experimental: camera-observation courses (`donut_camera`), which train in simulation from the simulated CSI camera ([notes](docs/camera-demo-tfrecord-plan.md)), and the Mad Scientist, which is off by default. Planned and not yet built: running a policy on the physical JetRacer ([plan](docs/jetracer-deployment-plan.md)).
+Built and in daily use: the simulator, the parallel trainer, the dashboard, the curriculum, AWAC, the real-to-sim pipeline, the fly-brain driver and the installer. Experimental: camera-observation courses (`donut_camera`), which train in simulation from the simulated CSI camera ([notes](docs/camera-demo-tfrecord-plan.md)), and SMART-E, which is off by default. Planned and not yet built: running a policy on the physical JetRacer ([plan](docs/jetracer-deployment-plan.md)).
 
 ## License
 

@@ -1,4 +1,4 @@
-# Each MadScientist proposal clones into its own subdir here. The clones
+# Each SMART-E proposal clones into its own subdir here. The clones
 # are throwaway working copies - their PR branches live in GitHub, not
 # in the parent repo, so there's nothing useful to commit from this
 # tree.

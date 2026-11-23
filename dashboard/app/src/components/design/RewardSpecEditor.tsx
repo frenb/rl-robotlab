@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { Archive, ArchiveRestore, Check, FileCode2, FileText, Pin, Save, Sparkles, Trash2 } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import { Archive, ArchiveRestore, Check, FileCode2, FileText, FlaskConical, Pin, Save, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, keys, type RewardSpec, type SpecCompile, type SpecStatus } from '../../lib/api';
+import { api, keys, type RewardSpec, type RewardTest, type SpecCompile, type SpecStatus } from '../../lib/api';
 import { cn, timeAgo } from '../../lib/utils';
 import { CodeEditor } from '../CodeEditor';
 import { DiffView } from '../DiffView';
@@ -17,7 +17,9 @@ export function useRewardSpecs() {
   return useQuery({
     queryKey: keys.rewardSpecs,
     queryFn: api.rewardSpecs,
-    refetchInterval: (q) => (q.state.data?.specs.some((s) => Object.values(s.compile ?? {}).some((c) => BUSY.includes(c.state))) ? 3000 : 15000),
+    refetchInterval: (q) => (q.state.data?.specs.some((s) =>
+      Object.values(s.compile ?? {}).some((c) => BUSY.includes(c.state) || (c.state === 'pending' && c.test?.state !== 'passed' && c.test?.state !== 'failed'))
+      || Object.values(s.published_test ?? {}).some((t) => t.state === 'queued')) ? 3000 : 15000),
   });
 }
 
@@ -132,7 +134,7 @@ function Editor({ spec, template, strict }: { spec: RewardSpec | undefined; temp
         </>}
         actions={<>
           {id && (
-            <Button size="sm" disabled={!!busy || dirty || !summary} title={dirty ? 'Save first' : 'Have the MadScientist compile the spec into code for every robot'}
+            <Button size="sm" disabled={!!busy || dirty || !summary} title={dirty ? 'Save first' : 'Have SMART-E compile the spec into code for every robot'}
               onClick={() => act('compile', () => api.compileRewardSpec(id), 'Queued for compiling.')}>
               <Sparkles className="h-3.5 w-3.5" /> Compile all robots
             </Button>
@@ -165,7 +167,7 @@ function Editor({ spec, template, strict }: { spec: RewardSpec | undefined; temp
         <div className="flex flex-col gap-2">
           <CodeEditor value={doc.prose} onChange={(prose) => setText(joinDoc(prose, doc.sections))} language="markdown" className="max-h-[70vh] min-h-96" />
           <p className="text-xs text-muted-foreground">
-            Sections: <code className="font-mono">## Goal</code>, <code className="font-mono">## Encourage</code>, <code className="font-mono">## Discourage</code>, <code className="font-mono">## Never</code>, <code className="font-mono">## Success looks like</code> and <code className="font-mono">## Notes for &lt;robot&gt;</code>. Save, then compile: the MadScientist writes each robot&apos;s code and you review it before it&apos;s used.
+            Sections: <code className="font-mono">## Goal</code>, <code className="font-mono">## Encourage</code>, <code className="font-mono">## Discourage</code>, <code className="font-mono">## Never</code>, <code className="font-mono">## Success looks like</code> and <code className="font-mono">## Notes for &lt;robot&gt;</code>. Save, then compile: SMART-E writes each robot&apos;s code and you review it before it&apos;s used.
           </p>
         </div>
       ) : !id ? (
@@ -225,9 +227,7 @@ function RobotCode({ spec, robot, section, strict, dirty, busy, onCode, act }: {
           <Badge tone={STATUS[status].tone}><span title={STATUS[status].title}>{STATUS[status].label}</span></Badge>
           {tag && <Badge tone={tag.tone}>{tag.label}</Badge>}
           {status !== 'missing' && (
-            <Link to="/design/$tab/$itemId" params={{ tab: 'rewards', itemId: `spec:${spec._id}:${robot}` }} search={{}} className="text-xs text-muted-foreground hover:underline">
-              reward design
-            </Link>
+            <span className="font-mono text-xs text-muted-foreground" title="The reward design runs pick for this robot">spec:{spec._id.slice(-8)}:{robot}</span>
           )}
           {meta?.at && <span className="text-xs text-muted-foreground">compiled {timeAgo(meta.at)}{meta.model ? ` by ${meta.model}` : ''}</span>}
           {robot === 'microduck' && summary?.microduck_task && <span className="font-mono text-xs text-muted-foreground">{summary.microduck_task}</span>}
@@ -251,7 +251,7 @@ function RobotCode({ spec, robot, section, strict, dirty, busy, onCode, act }: {
       {status === 'stale' && <p className="text-xs text-rose-600 dark:text-rose-400">Runs refuse this code until it&apos;s recompiled{strict ? '' : ' or kept'}.</p>}
       {status === 'edited' && strict && <p className="text-xs text-amber-700 dark:text-amber-300">Strict mode blocks hand-edited code; recompile it.</p>}
 
-      {c?.state === 'queued' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-3.5 w-3.5" /> Waiting for the MadScientist to pick it up…</p>}
+      {c?.state === 'queued' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-3.5 w-3.5" /> Waiting for SMART-E to pick it up…</p>}
       {c?.state === 'running' && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-3.5 w-3.5" /> Compiling (it retries with the checker&apos;s feedback up to 3 times)…</p>}
       {c?.state === 'failed' && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
@@ -269,7 +269,59 @@ function RobotCode({ spec, robot, section, strict, dirty, busy, onCode, act }: {
       ) : status === 'missing' ? (
         <p className="text-sm text-muted-foreground">No code yet: compile this robot to generate it.</p>
       ) : null}
+      {status !== 'missing' && (
+        <TestPanel test={spec.published_test?.[robot]} label="Current code" action={
+          <Button size="sm" variant="ghost" disabled={!!busy || dirty || spec.published_test?.[robot]?.state === 'queued'}
+            title="Score 100 steps with this code and its reference design and compare the rewards"
+            onClick={() => act(`test:${robot}`, () => api.testRewardSpec(spec._id, robot, 'published'), 'Reward test queued.')}>
+            <FlaskConical className="h-3.5 w-3.5" /> Test current code
+          </Button>
+        } />
+      )}
     </Card>
+  );
+}
+
+const fmt = (v: number | null | undefined, digits = 3) => (v == null ? '–' : Math.abs(v) >= 1000 || (v !== 0 && Math.abs(v) < 0.001) ? v.toExponential(2) : v.toFixed(digits));
+
+/** Verdict of a 100-step reward comparison against the spec's reference design. */
+function TestPanel({ test, label, action }: { test: RewardTest | undefined; label: string; action?: ReactNode }) {
+  const tone = !test ? 'border-dashed' : test.state === 'passed' ? 'border-emerald-500/40 bg-emerald-500/5'
+    : test.state === 'queued' ? 'border-sky-500/40 bg-sky-500/5' : 'border-rose-500/40 bg-rose-500/5';
+  const ref = test?.reference?.name;
+  return (
+    <div className={cn('flex flex-col gap-1.5 rounded-lg border px-3 py-2 text-xs', tone)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 text-sm">
+          <FlaskConical className="h-3.5 w-3.5" />
+          <span className="font-medium">{label}: reward test</span>
+          {!test && <span className="text-muted-foreground">not run</span>}
+          {test?.state === 'queued' && <span className="flex items-center gap-1 text-muted-foreground"><Spinner className="h-3 w-3" /> running 100 steps…</span>}
+          {test?.state === 'passed' && <Badge tone="green">{test.identical ? 'identical rewards' : 'matches'}</Badge>}
+          {test?.state === 'failed' && <Badge tone="red">differs</Badge>}
+          {test?.state === 'error' && <Badge tone="red">could not run</Badge>}
+          {test?.overridden && <Badge tone="amber">accepted anyway</Badge>}
+        </p>
+        {action}
+      </div>
+      {test && (
+        <p className="text-muted-foreground">
+          Compared with {ref ? <b className="font-medium text-foreground">{ref}</b> : 'itself (no reference design), so it only checks the code runs and rewards are finite and non-zero'}
+          {test.task_id ? <> on <span className="font-mono">{test.task_id}</span></> : null}.
+        </p>
+      )}
+      {test && test.state !== 'queued' && test.state !== 'error' && (
+        <p className="font-mono text-muted-foreground">
+          correlation {fmt(test.correlation)} · total {fmt(test.candidate_total)} vs {fmt(test.reference_total)} ({test.total_diff != null ? `${(test.total_diff * 100).toFixed(1)}%` : '–'}) · mean |diff| {fmt(test.mean_abs_diff)} · {test.samples ?? 0} samples
+        </p>
+      )}
+      {!!test?.problems?.length && <ul className="list-disc pl-5 text-rose-700 dark:text-rose-300">{test.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>}
+      {!!test?.notes?.length && (
+        <details><summary className="cursor-pointer text-muted-foreground">{test.notes.length} note{test.notes.length === 1 ? '' : 's'}</summary>
+          <ul className="list-disc pl-5 text-muted-foreground">{test.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -280,6 +332,9 @@ function Review({ spec, robot, compile: c, current, status, dirty, busy, act }: 
   const r = c.result!;
   const stale = !!r.inputs_sha && r.inputs_sha !== spec.summary?.inputs_sha[robot];
   const bits = [r.model, r.rounds ? `${r.rounds.length} round${r.rounds.length === 1 ? '' : 's'}` : null, r.cost_usd != null ? `$${r.cost_usd.toFixed(3)}` : null].filter(Boolean);
+  const testState = c.test?.state;
+  const tested = testState === 'passed';
+  const testDone = testState === 'failed' || testState === 'error';
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-violet-500/40 bg-violet-500/5 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -290,12 +345,24 @@ function Review({ spec, robot, compile: c, current, status, dirty, busy, act }: 
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(`discard:${robot}`, () => api.discardRewardSpec(spec._id, robot), 'Discarded.')}>
             <Trash2 className="h-3.5 w-3.5" /> Discard
           </Button>
-          <Button size="sm" variant="primary" disabled={!!busy || stale || dirty} title={stale ? 'The spec changed after this compile; compile again' : dirty ? 'Save or undo your edits first' : undefined}
+          {testDone && (
+            <Button size="sm" variant="ghost" disabled={!!busy || stale || dirty} title="Publish it although its rewards don't match the reference design"
+              onClick={() => act(`accept:${robot}`, () => api.acceptRewardSpec(spec._id, robot, true), `${robot} code accepted without a passing test.`)}>
+              Accept anyway
+            </Button>
+          )}
+          <Button size="sm" variant="primary" disabled={!!busy || stale || dirty || !tested}
+            title={stale ? 'The spec changed after this compile; compile again' : dirty ? 'Save or undo your edits first' : !tested ? 'Waits for a passing reward test' : undefined}
             onClick={() => act(`accept:${robot}`, () => api.acceptRewardSpec(spec._id, robot), `${robot} code accepted and published.`)}>
             <Check className="h-3.5 w-3.5" /> Accept
           </Button>
         </div>
       </div>
+      <TestPanel test={c.test} label="New code" action={testDone ? (
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => act(`test:${robot}`, () => api.testRewardSpec(spec._id, robot, 'pending'), 'Reward test queued.')}>
+          <FlaskConical className="h-3.5 w-3.5" /> Run again
+        </Button>
+      ) : undefined} />
       {status === 'edited' && <p className="text-xs text-amber-700 dark:text-amber-300">Accepting replaces your hand edits.</p>}
       {stale && <p className="text-xs text-rose-600 dark:text-rose-400">The spec changed after this compile; compile again.</p>}
       {!!r.rationale?.length && (

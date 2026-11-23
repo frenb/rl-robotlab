@@ -1,4 +1,4 @@
-"""Idempotent Mongo bootstrap for the MadScientist agent.
+"""Idempotent Mongo bootstrap for the SMART-E agent.
 
 Creates the three new collections (proposals, research_notes,
 judge_rubric_history), creates their indexes, and adds sparse
@@ -73,7 +73,7 @@ def _ensure_index(coll, keys, *, name=None, **kwargs):
 
 def ensure_collections_and_indexes(db):
     """Create / ensure each new collection + its indexes. Idempotent."""
-    print(f"Ensuring MadScientist collections in db.{db.name}...", flush=True)
+    print(f"Ensuring SMART-E collections in db.{db.name}...", flush=True)
 
     # ---- Proposals ------------------------------------------------------
     # Dashboard pending-list query (status + recency).
@@ -297,7 +297,7 @@ def main():
         sys.exit(2)
     ensure_collections_and_indexes(db)
     ensure_rubric_from_file(db)
-    print("MadScientist Mongo seed complete.", flush=True)
+    print("SMART-E Mongo seed complete.", flush=True)
 
 
 if __name__ == "__main__":

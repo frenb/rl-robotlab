@@ -1,4 +1,4 @@
-"""MadScientist agent main entry point.
+"""SMART-E agent main entry point.
 
 Runs the active workers in a single process when MADSCIENTIST_ENABLED=true:
 
@@ -53,6 +53,7 @@ from . import orchestrator
 from . import outcome_ingester
 from . import researcher
 from . import spec_compiler
+from . import spec_writer
 
 
 _should_exit = False
@@ -258,12 +259,24 @@ def main():
         name="spec-compiler-loop",
         daemon=True,
     )
+    writer_thread = threading.Thread(
+        target=spec_writer.write_loop,
+        kwargs={
+            "db": db,
+            "anthropic_client": anthropic_client,
+            "monthly_budget_usd": budget_usd_per_month,
+            "should_stop_fn": lambda: _should_exit,
+        },
+        name="spec-writer-loop",
+        daemon=True,
+    )
     judge_thread.start()
     researcher_thread.start()
     orchestrator_thread.start()
     outcome_thread.start()
     email_thread.start()
     spec_thread.start()
+    writer_thread.start()
 
     # Block the main thread until either:
     #   (a) any worker thread exits (which usually means it hit an
@@ -279,6 +292,7 @@ def main():
         ("outcome", outcome_thread),
         ("email", email_thread),
         ("spec-compiler", spec_thread),
+        ("spec-writer", writer_thread),
     ]
     while not _should_exit:
         died = next(

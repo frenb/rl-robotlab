@@ -52,7 +52,7 @@ from . import pre_rubric_checks
 # ---- Configuration -------------------------------------------------------
 
 # Anthropic model id for the Judge. Per the user's earlier decision
-# (b: same model for MadScientist and Judge), this matches the
+# (b: same model for SMART-E and Judge), this matches the
 # planned Researcher model. Override via env if needed.
 JUDGE_MODEL = os.environ.get("JUDGE_MODEL", "claude-opus-5-5")
 
@@ -85,7 +85,7 @@ def get_latest_rubric(db) -> Dict[str, Any]:
 # ---- Prompt builder + response parser ------------------------------------
 
 
-_JUDGE_SYSTEM_PROMPT_TEMPLATE = """You are the Judge agent for the MadScientist research system. Your job is to evaluate a single research proposal against the rubric below, then emit a structured JSON review.
+_JUDGE_SYSTEM_PROMPT_TEMPLATE = """You are JUDG-E, the judge agent for the SMART-E research system. Your job is to evaluate a single research proposal against the rubric below, then emit a structured JSON review.
 
 You are independent (not adversarial). Surface concerns to the operator without replacing their judgment. Even on accepts, list at least one concern unless the verdict is strong_accept.
 

@@ -116,6 +116,47 @@ export function register(server) {
     return { robot: 'microduck', count: fns.length, functions: brief ? fns.map((f) => ({ ...f, doc: truncate(f.doc, 120) })) : fns };
   });
 
+  // ---- reward specs ----------------------------------------------------
+
+  defineTool(server, 'list_reward_specs', {
+    title: 'List reward specs',
+    description: 'Reward Specs tab: each spec with its robots, compile status per robot (fresh / stale / missing), the '
+      + 'latest compile\'s state and reward-test result, and what it was written from (source_task "robot:TASK" for a '
+      + 'task\'s built-in reward, source_design for a converted hand-written design). Published specs appear as reward '
+      + 'designs with ids "spec:<spec id>:<robot>".',
+    readOnly: true,
+    input: { robot: robotArg.optional().describe('Only specs for this robot.'), include_archived: z.boolean().optional() },
+  }, async ({ robot, include_archived }) => (await get('/get_design_specs', { brief: 1 })).specs
+    .filter(archivedFilter(include_archived))
+    .filter((s) => !robot || s.robots.includes(robot)));
+
+  defineTool(server, 'write_task_reward_spec', {
+    title: 'Write reward spec for a task\'s reward',
+    description: 'SMART-E writes a reward spec describing an mjlab task\'s built-in reward (microduck, openbeni), compiles '
+      + 'it with the robot\'s template into a design listing every task term (EXACT = True), runs the 100-step reward test '
+      + 'against the task\'s own reward, and publishes it when the test passes (publish=false leaves it pending on the '
+      + 'Reward Specs tab). Takes 2-5 minutes and a few LLM calls; returns a write_id at once, then poll '
+      + 'get_task_reward_spec_write. Task ids are on the robot\'s gyms (list_gyms). A task that already has a spec reuses '
+      + 'it unless redo.',
+    input: {
+      robot: z.enum(['microduck', 'openbeni']),
+      task: z.string().describe('mjlab task id, e.g. Mjlab-StandUp-Flat-MicroDuck or Beni-Jump-Flat.'),
+      redo: z.boolean().optional().describe('Rewrite and recompile an existing spec for this task.'),
+      publish: z.boolean().optional().describe('Default true: publish when the reward test passes.'),
+    },
+  }, async ({ robot, task, redo, publish }) => post('/write_task_reward_spec', defined({ robot, task_id: task, redo, publish })));
+
+  defineTool(server, 'get_task_reward_spec_write', {
+    title: 'Spec write progress',
+    description: 'Progress of write_task_reward_spec: status (queued / running / done / error), its log, and when done '
+      + 'the spec id, whether it was published, the static term comparison and the reward test result. Without id, the '
+      + 'most recent writes.',
+    readOnly: true,
+    input: { id: z.string().optional().describe('write_id from write_task_reward_spec.') },
+  }, async ({ id }) => (id ? get('/get_spec_writes', { id }) : (await get('/get_spec_writes', { limit: 10 })).writes
+    .map((w) => ({ _id: String(w._id), ...compact(w, ['robot', 'task_id', 'status', 'spec_id', 'error', 'created_at', 'finished_at']),
+      published: w.result ? w.result.published : null }))));
+
   // ---- experiment designs ----------------------------------------------
 
   defineTool(server, 'get_experiment_design_schema', {

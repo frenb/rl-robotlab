@@ -1,4 +1,4 @@
-# MadScientist Autonomous Code-Generation — Design & Plan
+# SMART-E Autonomous Code-Generation — Design & Plan
 
 Status: **proposal / draft for review**
 Owner: (you)
@@ -6,7 +6,7 @@ Last updated: 2026-06-13
 
 ## 1. Goal
 
-Let the MadScientist research agent expand the **range of experiments it can
+Let the SMART-E research agent expand the **range of experiments it can
 propose** by autonomously modifying the codebase — not just tuning existing
 hyperparameters. New capabilities (new `experiment_designs.SCHEMA` knobs,
 training-loop behavior, replay strategies, eventually reward functions and

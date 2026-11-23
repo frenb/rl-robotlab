@@ -43,6 +43,8 @@ CONFIG = _core.MjlabRobotConfig(
     checkpoint_field="openbeni_checkpoint",
     iteration_field="openbeni_iteration",
     log_prefix="beni-worker",
+    reward_design_module="openbeni.reward_design",
+    register_modules=("beni_rl",),
 )
 
 
