@@ -77,7 +77,7 @@ export function ExperimentList() {
       {q.isLoading ? <div className="flex justify-center p-8"><Spinner /></div>
         : !items.length ? (
           <Empty title="No experiments yet">
-            Ask the assistant to compare a change, for example: two OpenBeni arms with jump_start_by_update 1 and 9000 on
+            Ask SMART-E to compare a change, for example: two OpenBeni arms with jump_start_by_update 1 and 9000 on
             Beni-Jump-Flat, scored on jump_landing_rate.
           </Empty>
         ) : (

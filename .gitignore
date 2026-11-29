@@ -127,3 +127,6 @@ unity6.6/Assets/_Recovery*
 
 # In-app agent chat transcripts (agent/src/sessions.js)
 agent/.sessions/
+agent/.settings.json*
+agent/mcp.json
+agent/.model-catalog.json

@@ -1,11 +1,14 @@
 import { useRouter } from '@tanstack/react-router';
 import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
+import { CopyBlock, DiffLines, FileLink, looksLikeDiff, parseRepoHref, parseRepoPath } from './code';
 
 const Navigate = createContext<(href: string) => void>(() => {});
 
-/** In-app links navigate without reloading the page (and the chat with it). */
+/** In-app links navigate without reloading the page (and the chat with it); `repo:` links open the code viewer. */
 function Link({ href, children }: { href: string; children: ReactNode }) {
   const navigate = useContext(Navigate);
+  const file = parseRepoHref(href);
+  if (file) return <FileLink target={file} className="font-medium">{children}</FileLink>;
   const external = !href.startsWith('/');
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!href.startsWith('/app') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -35,7 +38,9 @@ function inline(text: string, key = ''): ReactNode[] {
     const k = `${key}${i++}`;
     const [tok] = m;
     if (m[1]) {
-      out.push(<code key={k} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{tok.slice(1, -1)}</code>);
+      const code = <code key={k} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{tok.slice(1, -1)}</code>;
+      const file = parseRepoPath(tok.slice(1, -1));
+      out.push(file ? <FileLink key={k} target={file}>{code}</FileLink> : code);
     } else if (m[2]) {
       out.push(<strong key={k} className="font-semibold">{inline(tok.slice(2, -2), k)}</strong>);
     } else if (m[4]) {
@@ -62,17 +67,22 @@ export function Markdown({ text }: { text: string }) {
     const line = lines[i];
     const k = `b${i}`;
     if (line.startsWith('```')) {
+      const lang = line.slice(3).trim().toLowerCase();
       const body: string[] = [];
       for (i++; i < lines.length && !lines[i].startsWith('```'); i++) body.push(lines[i]);
       i++;
+      const code = body.join('\n');
       blocks.push(
-        <pre key={k} className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed">{body.join('\n')}</pre>,
+        lang === 'diff' || (!lang && looksLikeDiff(code))
+          ? <DiffLines key={k} text={code} className="rounded-md bg-muted py-2" />
+          : <CopyBlock key={k} text={code} />,
       );
     } else if (/^#{1,4}\s/.test(line)) {
       blocks.push(<p key={k} className="pt-1 font-semibold">{inline(line.replace(/^#+\s/, ''), k)}</p>);
       i++;
     } else if (/^\s*([-*]|\d+\.)\s/.test(line)) {
       const ordered = /^\s*\d+\./.test(line);
+      const start = ordered ? Number(/^\s*(\d+)\./.exec(line)![1]) : undefined;
       const items: string[] = [];
       while (i < lines.length && /^\s*([-*]|\d+\.)\s/.test(lines[i])) {
         let item = lines[i].replace(/^\s*([-*]|\d+\.)\s/, '');
@@ -81,7 +91,7 @@ export function Markdown({ text }: { text: string }) {
       }
       const List = ordered ? 'ol' : 'ul';
       blocks.push(
-        <List key={k} className={ordered ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5'}>
+        <List key={k} start={start} className={ordered ? 'list-decimal space-y-1 pl-5' : 'list-disc space-y-1 pl-5'}>
           {items.map((it, j) => <li key={j}>{inline(it, `${k}-${j}-`)}</li>)}
         </List>,
       );

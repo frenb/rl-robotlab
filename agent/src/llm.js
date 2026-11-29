@@ -31,11 +31,20 @@ async function* sse(body) {
 }
 
 /**
- * One streamed Anthropic Messages call. Text deltas go to `onText` as they
- * arrive; resolves with the finished assistant `content`, `stop_reason` and `usage`.
+ * One streamed Anthropic Messages call. Text and thinking deltas go to `onText`
+ * and `onThinking` as they arrive, each finished block to `onBlock`; resolves
+ * with the assistant `content`, `stop_reason` and `usage`.
  */
-export async function streamMessage({ apiKey, model, maxTokens, system, tools, messages, signal, onText }) {
-  const body = JSON.stringify({ model, max_tokens: maxTokens, system, tools, messages, stream: true });
+export async function streamMessage({
+  apiKey, model, maxTokens, system, tools, messages, signal, onText, onThinking, onBlock, thinking, outputConfig, toolChoice,
+}) {
+  const body = JSON.stringify({
+    model, max_tokens: maxTokens, system, messages, stream: true,
+    ...(tools?.length ? { tools } : {}),
+    ...(thinking ? { thinking } : {}),
+    ...(outputConfig ? { output_config: outputConfig } : {}),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
+  });
   let res;
   for (let attempt = 0; ; attempt++) {
     res = await fetch(API_URL, {
@@ -67,7 +76,7 @@ export async function streamMessage({ apiKey, model, maxTokens, system, tools, m
       Object.assign(usage, Object.fromEntries(Object.entries(data.message.usage || {}).filter(([k]) => k in usage)));
     } else if (event === 'content_block_start') {
       blocks[data.index] = { ...data.content_block };
-      if (data.content_block.type === 'tool_use') json[data.index] = '';
+      if (data.content_block.type === 'tool_use' || data.content_block.type === 'server_tool_use') json[data.index] = '';
     } else if (event === 'content_block_delta') {
       const b = blocks[data.index];
       const d = data.delta;
@@ -78,12 +87,16 @@ export async function streamMessage({ apiKey, model, maxTokens, system, tools, m
         json[data.index] += d.partial_json;
       } else if (d.type === 'thinking_delta') {
         b.thinking = (b.thinking || '') + d.thinking;
+        onThinking?.(d.thinking);
       } else if (d.type === 'signature_delta') {
         b.signature = d.signature;
+      } else if (d.type === 'citations_delta') {
+        (b.citations ||= []).push(d.citation);
       }
     } else if (event === 'content_block_stop') {
       const b = blocks[data.index];
-      if (b?.type === 'tool_use') b.input = json[data.index] ? JSON.parse(json[data.index]) : {};
+      if (json[data.index] !== undefined) b.input = json[data.index] ? JSON.parse(json[data.index]) : (b.input ?? {});
+      if (b) onBlock?.(b);
     } else if (event === 'message_delta') {
       stopReason = data.delta?.stop_reason ?? stopReason;
       if (data.usage?.output_tokens != null) usage.output_tokens = data.usage.output_tokens;

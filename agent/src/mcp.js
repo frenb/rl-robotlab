@@ -1,15 +1,52 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import readline from 'node:readline';
+import { REPO_DIR } from './config.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
+
+const expand = (s) => String(s)
+  .replaceAll('${workspaceFolder}', REPO_DIR)
+  .replace(/\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, k) => process.env[k] ?? '');
+
+/**
+ * Extra stdio MCP servers from a Cursor-style mcp.json (`{ "mcpServers": { name: { command, args, env } } }`).
+ * Entries with `"disabled": true`, URL-only entries and the built-in roboracer-console are skipped.
+ * `readOnlyTools` names tools to treat as read-only (run without approval, offered in Ask and Plan modes).
+ */
+export function loadMcpServers(file) {
+  if (!fs.existsSync(file)) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.warn(`${file} is not valid JSON, so no extra MCP servers were loaded: ${e.message}`);
+    return [];
+  }
+  return Object.entries(parsed.mcpServers || {}).flatMap(([name, s]) => {
+    if (name === 'roboracer-console' || s?.disabled) return [];
+    if (!s?.command) {
+      console.warn(`MCP server ${name} in ${file} has no command; only stdio servers are supported`);
+      return [];
+    }
+    return [{
+      name,
+      command: expand(s.command),
+      args: (s.args || []).map(expand),
+      env: Object.fromEntries(Object.entries(s.env || {}).map(([k, v]) => [k, expand(v)])),
+      cwd: s.cwd ? expand(s.cwd) : REPO_DIR,
+      readOnlyTools: Array.isArray(s.readOnlyTools) ? s.readOnlyTools : [],
+    }];
+  });
+}
 
 /**
  * A minimal MCP client for one stdio server: newline-delimited JSON-RPC.
  * The server process is (re)started on demand, so a crash costs one failed call.
  */
 export class McpClient {
-  constructor({ name, command, args = [], env = {}, cwd }) {
-    Object.assign(this, { name, command, args, env, cwd });
+  constructor({ name, command, args = [], env = {}, cwd, readOnlyTools = [] }) {
+    Object.assign(this, { name, command, args, env, cwd, readOnlyTools: new Set(readOnlyTools) });
     this.child = null;
     this.ready = null;
     this.nextId = 1;
@@ -50,7 +87,9 @@ export class McpClient {
       tools.push(...(page.tools || []));
       cursor = page.nextCursor;
     } while (cursor);
-    this.tools = tools;
+    this.tools = tools.map((t) => (this.readOnlyTools.has(t.name)
+      ? { ...t, annotations: { ...t.annotations, readOnlyHint: true } }
+      : t));
   }
 
   #onLine(line) {

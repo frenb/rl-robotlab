@@ -40,7 +40,7 @@ export function LabPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Lab</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          SMART-E reads papers, drafts experiments, has JUDG-E review them and, once you approve, queues the runs and scores the outcome.
+          SMART-E drafts experiments; JUDG-E grades them. Once you approve, the stack queues the runs and scores the outcome.
         </p>
       </div>
 

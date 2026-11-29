@@ -1,8 +1,19 @@
 import http from 'node:http';
-import { runTurn } from './agent.js';
+import { cleanTodos, compactSession, runTurn } from './agent.js';
 import { config, REPO_DIR } from './config.js';
-import { McpClient } from './mcp.js';
+import { loadMcpServers, McpClient } from './mcp.js';
+import { cursorCatalog, cursorProblem, dropAgent } from './cursor.js';
+import { catalogProblem } from './catalog.js';
+import { defaultModel, listModels } from './models.js';
+import { PROVIDERS, providerProblems } from './openai.js';
 import { deleteSession, listSessions, loadSession, newSession, saveSession } from './sessions.js';
+import { loadSettings, saveSettings } from './settings.js';
+import { Toolbox } from './toolbox.js';
+import { fileForViewer, searchFiles, workspace } from './workspace.js';
+
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+const MAX_IMAGES = 8;
+const MAX_IMAGE_B64 = 7_000_000;
 
 const mcp = new McpClient({
   name: 'roboracer-console',
@@ -11,6 +22,8 @@ const mcp = new McpClient({
   env: { ROBORACER_DASHBOARD_URL: config.dashboardUrl },
   cwd: REPO_DIR,
 });
+const extraServers = loadMcpServers(config.mcpFile).map((s) => new McpClient(s));
+const tools = new Toolbox([workspace, mcp, ...extraServers]);
 
 /** sessionId -> { controller, approvals: Map<toolUseId, resolve> } while a turn runs. */
 const running = new Map();
@@ -23,7 +36,7 @@ function cors(req) {
   if (origin && config.origins.includes(origin)) {
     Object.assign(h, {
       'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
+      'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       'access-control-allow-headers': 'content-type',
       'access-control-allow-private-network': 'true',
     });
@@ -36,12 +49,12 @@ function send(req, res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, limit = 1_000_000) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw Object.assign(new Error('request too large'), { status: 413 });
+    if (size > limit) throw Object.assign(new Error('request too large'), { status: 413 });
     chunks.push(c);
   }
   if (!chunks.length) return {};
@@ -52,33 +65,76 @@ async function readJson(req) {
   }
 }
 
+const INTERRUPTED = 'interrupted to send a message';
+const STALE_TURN_WAIT_MS = 10_000;
+const NO_KEY = 'Set a model key in .env (ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GEMINI_API_KEY, XAI_API_KEY or CURSOR_API_KEY), then restart the bridge';
+const hasKey = () => Boolean(config.anthropicKey || config.cursorKey || config.openaiKey || config.googleKey || config.xaiKey);
+
 async function status() {
-  try {
-    const tools = await mcp.listTools();
-    return { ok: Boolean(config.anthropicKey), model: config.model, key: Boolean(config.anthropicKey), tools: tools.length, mcp: 'ok' };
-  } catch (e) {
-    return { ok: false, model: config.model, key: Boolean(config.anthropicKey), tools: 0, mcp: 'error', error: e.message };
+  const cursor = config.cursorKey ? ((await cursorCatalog()).length ? 'ok' : cursorProblem() || 'unavailable') : 'off';
+  await listModels();
+  const providers = Object.fromEntries(Object.entries(PROVIDERS).map(([api, p]) => [api, p.key() ? providerProblems[api] || 'ok' : 'off']));
+  const base = { model: config.model, key: hasKey(), anthropic: Boolean(config.anthropicKey), cursor, providers };
+  const listed = await tools.listTools();
+  const servers = Object.fromEntries([mcp, ...extraServers].map((s) => [s.name, tools.problems[s.name] || `${s.tools.length} tools`]));
+  const consoleError = tools.problems[mcp.name];
+  if (consoleError) return { ...base, ok: false, tools: 0, mcp: 'error', error: consoleError, servers };
+  return { ...base, ok: hasKey(), tools: listed.length, mcp: 'ok', servers };
+}
+
+/** A message body (text, @-attached file paths, images) checked; throws a 400. */
+async function readMessage(req) {
+  const body = await readJson(req, 60_000_000);
+  const { text, attachments = [], images = [] } = body;
+  const bad = (error) => Object.assign(new Error(error), { status: 400 });
+  if (typeof text !== 'string' || !text.trim()) throw bad('text is required');
+  if (!Array.isArray(attachments) || attachments.some((p) => typeof p !== 'string')) throw bad('attachments must be file paths');
+  if (!Array.isArray(images) || images.length > MAX_IMAGES) throw bad(`up to ${MAX_IMAGES} images`);
+  if (images.some((i) => !IMAGE_TYPES.has(i?.media_type) || typeof i.data !== 'string' || i.data.length > MAX_IMAGE_B64)) {
+    throw bad('images must be PNG, JPEG, GIF or WebP, up to 5 MB each');
   }
+  return { ...body, text: text.trim(), attachments, images };
+}
+
+/**
+ * A turn no page is streaming any more (its page closed, or it was stopped) gives way to a new message:
+ * it's stopped and given a few seconds to finish; one that won't is cut loose and doesn't save over the chat.
+ */
+async function clearStaleTurn(id) {
+  const prev = running.get(id);
+  if (!prev) return true;
+  if (!prev.orphaned && !prev.controller.signal.aborted) return false;
+  prev.controller.abort(new Error('replaced by a new message'));
+  await Promise.race([prev.done, new Promise((r) => setTimeout(r, STALE_TURN_WAIT_MS))]);
+  if (running.get(id) === prev) {
+    console.warn(`${new Date().toISOString()} chat ${id}: a stopped turn didn't finish in ${STALE_TURN_WAIT_MS / 1000}s; starting the new one without it`);
+    prev.superseded = true;
+    running.delete(id);
+  }
+  return true;
 }
 
 async function streamTurn(req, res, id) {
-  if (running.has(id)) return send(req, res, 409, { error: 'this chat is already answering' });
-  if (!config.anthropicKey) return send(req, res, 503, { error: 'ANTHROPIC_API_KEY is not set in .env' });
-  const { text, context } = await readJson(req);
-  if (typeof text !== 'string' || !text.trim()) return send(req, res, 400, { error: 'text is required' });
+  if (!(await clearStaleTurn(id))) return send(req, res, 409, { error: 'this chat is already answering' });
+  if (!hasKey()) return send(req, res, 503, { error: NO_KEY });
+  const { text, context, options, attachments, images } = await readMessage(req);
   const session = await loadSession(id);
 
-  const run = { controller: new AbortController(), approvals: new Map() };
+  let markDone;
+  const run = { controller: new AbortController(), approvals: new Map(), inbox: [], engine: null, session, done: new Promise((r) => { markDone = r; }) };
   const { signal } = run.controller;
   running.set(id, run);
   let finished = false;
 
   res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', ...cors(req) });
   const emit = (e) => {
+    if (e.type === 'settings') run.engine = e.engine;
     if (!res.writableEnded) res.write(`${JSON.stringify(e)}\n`);
   };
   res.on('close', () => {
-    if (!finished) run.controller.abort(new Error('the page closed the connection'));
+    if (finished) return;
+    run.orphaned = true;
+    run.controller.abort(new Error('the page closed the connection'));
   });
   const approve = (call) => new Promise((resolve) => {
     run.approvals.set(call.id, resolve);
@@ -86,17 +142,26 @@ async function streamTurn(req, res, id) {
   });
 
   try {
-    await runTurn({ session, text: text.trim(), context, mcp, emit, approve, signal });
+    await runTurn({ session, text, context, options, attachments, images, tools, emit, approve, signal, inbox: run.inbox });
   } catch (e) {
-    emit({ type: 'error', message: signal.aborted ? 'Stopped.' : e.message });
+    const interrupted = signal.aborted && signal.reason?.message === INTERRUPTED;
+    if (!interrupted) console.warn(`${new Date().toISOString()} turn failed in chat ${id} (${session.model}): ${signal.aborted ? `stopped: ${signal.reason?.message}` : e.stack || e.message}`);
+    emit(interrupted ? { type: 'status', text: 'Interrupted to send your message.' } : { type: 'error', message: signal.aborted ? 'Stopped.' : e.message });
   } finally {
     finished = true;
-    running.delete(id);
+    if (running.get(id) === run) running.delete(id);
+    // Sent now but not delivered (the turn ended first, or a Cursor model was interrupted): the page sends them next.
+    if (run.inbox.length) emit({ type: 'unsent', messages: run.inbox.splice(0) });
+    if (session.todos?.length && session.todos.every((t) => t.status === 'completed')) {
+      session.todos = [];
+      emit({ type: 'todos', todos: [] });
+    }
     try {
-      await saveSession(session);
+      if (!run.superseded) await saveSession(session);
     } catch (e) {
       emit({ type: 'error', message: `Could not save the chat: ${e.message}` });
     }
+    markDone();
     res.end();
   }
 }
@@ -115,6 +180,24 @@ async function route(req, res) {
   const [a, id, action] = parts;
 
   if (req.method === 'GET' && url.pathname === '/status') return send(req, res, 200, await status());
+  if (req.method === 'GET' && url.pathname === '/models') {
+    const models = await listModels();
+    return send(req, res, 200, { default: await defaultModel(), source: models.some((m) => m.engine === 'cursor') ? 'cursor' : 'direct', models });
+  }
+  if (url.pathname === '/settings') {
+    if (req.method === 'GET') return send(req, res, 200, loadSettings());
+    if (req.method === 'PUT') return send(req, res, 200, saveSettings(await readJson(req)));
+  }
+  if (req.method === 'GET' && url.pathname === '/files/search') {
+    return send(req, res, 200, await searchFiles(url.searchParams.get('q') || ''));
+  }
+  if (req.method === 'GET' && url.pathname === '/files') {
+    try {
+      return send(req, res, 200, fileForViewer(url.searchParams.get('path') || ''));
+    } catch (e) {
+      return send(req, res, e.status || (e.code === 'ENOENT' ? 404 : 400), { error: e.code === 'ENOENT' ? 'no such file' : e.message });
+    }
+  }
   if (a !== 'sessions') return send(req, res, 404, { error: 'not found' });
 
   if (!id) {
@@ -128,7 +211,16 @@ async function route(req, res) {
     if (req.method === 'GET') return send(req, res, 200, { ...(await loadSession(id)), running: running.has(id) });
     if (req.method === 'DELETE') {
       running.get(id)?.controller.abort(new Error('deleted'));
+      dropAgent(id);
       await deleteSession(id);
+      return send(req, res, 200, { ok: true });
+    }
+    if (req.method === 'PATCH') {
+      const { title } = await readJson(req);
+      if (typeof title !== 'string' || !title.trim()) return send(req, res, 400, { error: 'title is required' });
+      const session = await loadSession(id);
+      session.title = title.trim().slice(0, 120);
+      await saveSession(session);
       return send(req, res, 200, { ok: true });
     }
   } else if (req.method === 'POST' && action === 'messages') {
@@ -140,6 +232,36 @@ async function route(req, res) {
     running.get(id).approvals.delete(callId);
     resolve(Boolean(allow));
     return send(req, res, 200, { ok: true });
+  } else if (req.method === 'POST' && action === 'compact') {
+    if (running.has(id)) return send(req, res, 409, { error: 'wait for the current answer to finish' });
+    if (!hasKey()) return send(req, res, 503, { error: NO_KEY });
+    const session = await loadSession(id);
+    const compacted = await compactSession({ session, tools });
+    if (compacted) await saveSession(session);
+    return send(req, res, 200, { ...session, compacted });
+  } else if (req.method === 'PUT' && action === 'todos') {
+    // The page ticks items off or dismisses the list; a running answer saves its own copy, so edit that one.
+    const todos = cleanTodos((await readJson(req)).todos);
+    const run = running.get(id);
+    if (run) {
+      run.session.todos = todos;
+    } else {
+      const session = await loadSession(id);
+      session.todos = todos;
+      await saveSession(session);
+    }
+    return send(req, res, 200, { todos });
+  } else if (req.method === 'POST' && action === 'steer') {
+    const run = running.get(id);
+    if (!run) return send(req, res, 409, { error: 'nothing is running; send it as a message' });
+    const { text, attachments, images } = await readMessage(req);
+    run.inbox.push({ text, attachments, images });
+    // Cursor's SDK runs the whole turn itself, so its turn is interrupted and the message sent after.
+    if (run.engine === 'cursor') {
+      run.controller.abort(new Error(INTERRUPTED));
+      return send(req, res, 200, { mode: 'interrupt' });
+    }
+    return send(req, res, 200, { mode: 'inject' });
   } else if (req.method === 'POST' && action === 'stop') {
     running.get(id)?.controller.abort(new Error('stopped'));
     return send(req, res, 200, { ok: true });
@@ -163,14 +285,20 @@ server.on('error', (e) => {
 
 server.listen(config.port, config.host, async () => {
   console.log(`robot-lab agent bridge on http://${config.host}:${config.port} (model ${config.model})`);
-  if (!config.anthropicKey) console.warn('ANTHROPIC_API_KEY is not set; chats will be refused.');
+  if (!hasKey()) console.warn(`No model key: ${NO_KEY}. Chats will be refused.`);
   const s = await status();
-  console.log(s.mcp === 'ok' ? `roboracer-console: ${s.tools} tools` : `roboracer-console failed to start: ${s.error}`);
+  console.log(s.mcp === 'ok' ? `roboracer-console: ${s.servers[mcp.name]}` : `roboracer-console failed to start: ${s.error}`);
+  for (const c of extraServers) console.log(`${c.name} (from agent/mcp.json): ${tools.problems[c.name] ? `failed to start: ${tools.problems[c.name]}` : s.servers[c.name]}`);
+  for (const [api, state] of Object.entries(s.providers)) if (state !== 'off') console.log(`${PROVIDERS[api].label} models: ${state === 'ok' ? `${(await listModels()).filter((m) => m.api === api).length} direct` : `unavailable (${state})`}`);
+  const models = await listModels();
+  console.log(`Models: ${models.filter((m) => m.engine === 'anthropic').length} Anthropic direct; model details from ${catalogProblem ? `the last saved catalog (refresh failed: ${catalogProblem})` : 'models.dev and OpenRouter'}`);
+  if (config.cursorKey) console.log(s.cursor === 'ok' ? `Cursor fallback: ${models.filter((m) => m.engine === 'cursor').length} models no direct key offers, run via @cursor/sdk` : `Cursor fallback unavailable: ${s.cursor}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     mcp.close();
+    for (const c of extraServers) c.close();
     server.close();
     process.exit(0);
   });

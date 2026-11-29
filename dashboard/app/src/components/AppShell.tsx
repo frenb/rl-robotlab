@@ -160,14 +160,14 @@ export function AppShell() {
         <div className="mt-auto flex flex-col gap-3 px-2 lg:px-3">
           <button
             onClick={() => setAgentOpen(!agentOpen)}
-            title="Assistant (Ctrl+/)"
+            title="SMART-E (Ctrl+/)"
             className={cn(
               'flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors',
               agentOpen ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             )}
           >
             <Sparkles className="h-4 w-4 shrink-0" />
-            <span className="hidden flex-1 text-left lg:inline">Assistant</span>
+            <span className="hidden flex-1 text-left lg:inline">SMART-E</span>
             <kbd className="hidden rounded border px-1 font-mono text-[10px] text-muted-foreground lg:inline">Ctrl /</kbd>
           </button>
           <div className="flex flex-col items-center gap-2 lg:flex-row lg:justify-between lg:px-2">
