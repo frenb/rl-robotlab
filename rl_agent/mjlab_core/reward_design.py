@@ -146,16 +146,21 @@ def compile_design(name, code):
 
 
 def lint(code, default_terms=None, library=None):
-    """Check a design without torch or mjlab. Never raises."""
+    """Check a design without torch or mjlab. Never raises. With the task's
+    ``default_terms``, ``plan`` says which terms it drops, overrides and adds."""
+    plan = None
     try:
         design = compile_design("<lint>", code)
         if default_terms is not None:
-            plan_changes(design, set(default_terms), set(library) if library is not None else None)
+            plan = plan_changes(design, set(default_terms), set(library) if library is not None else None)
     except RewardDesignError as e:
         return {"ok": False, "error": str(e), "terms": [], "funcs": []}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": f"{type(e).__name__}: {e}", "terms": [], "funcs": []}
-    return {"ok": True, "error": None, "terms": sorted(design.terms), "funcs": sorted(design.funcs)}
+    out = {"ok": True, "error": None, "terms": sorted(design.terms), "funcs": sorted(design.funcs)}
+    if plan is not None:
+        out["plan"] = {kind: sorted(names) for kind, names in plan.items()}
+    return out
 
 
 def plan_changes(design, default_terms, library=None):

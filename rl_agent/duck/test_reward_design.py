@@ -206,6 +206,14 @@ def test_lint_never_raises_and_checks_references():
         "TERMS = {'x': {'func': 'nope', 'weight': 1}}", ["upright"], ["joint_vel_l2"])["ok"]
 
 
+def test_lint_plan_lists_changed_terms():
+    code = ("TERMS = {'upright': {'weight': 2}, 'pose': None,"
+            " 'calm': {'func': 'joint_vel_l2', 'weight': -0.1}}")
+    result = reward_design.lint(code, ["upright", "pose", "air_time"], ["joint_vel_l2"])
+    assert result["plan"] == {"drop": ["pose"], "override": ["upright"], "add": ["calm"]}
+    assert "plan" not in reward_design.lint(code)
+
+
 # --- runtime: needs torch ------------------------------------------------------
 
 class FakeRobot:
