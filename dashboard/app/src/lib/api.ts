@@ -217,6 +217,37 @@ export interface RunMedia {
   clips: { iteration: number | null; url: string; gif_url: string | null }[];
 }
 
+export interface HangarClip {
+  run_id: string; iteration: number | null; url: string; gif_url: string | null;
+  /** The card's clip was picked by hand (PUT /hangar/:robot/hero), not chosen automatically. */
+  pinned?: boolean;
+  /** Picker list only: the run's name. */
+  run_name?: string | null;
+}
+
+/** One robot on the home page (GET /api/v1/hangar). */
+export interface HangarRobot {
+  id: string;
+  display_name: string;
+  badge_color: string | null;
+  engine: string | null;
+  iter_label: string | null;
+  /** The leaderboard's default metric for this robot. */
+  metric: { key: string; label: string; better: 'higher' | 'lower' | null };
+  trained_runs: number;
+  queued: number;
+  active: Run | null;
+  last_activity: string | null;
+  /** Best model per task (car: per course), best first. */
+  skills: { task: string; label: string; model_id: string; value: number; mean_return: number | null; at: string | null }[];
+  best: HangarRobot['skills'][number] | null;
+  stages: { key: string; label: string; done: boolean; supported: boolean; at: string | null }[];
+  curricula: { passed: number; total: number };
+  hero: HangarClip | null;
+  /** Clips spread over one training lineage, first to last. */
+  learn: HangarClip[];
+}
+
 export interface LogChunk {
   available: boolean;
   note: string | null;
@@ -854,6 +885,12 @@ const classicPost = <T,>(path: string, body: unknown) => classic<T>('POST', path
 
 export const api = {
   robots: () => get<{ robots: Robot[] }>('/robots').then((r) => r.robots),
+  hangar: () => get<{ robots: HangarRobot[] }>('/hangar').then((r) => r.robots),
+  hangarClips: (robot: string) =>
+    get<{ clips: HangarClip[]; pinned: { run_id: string; iteration: number | null } | null }>(`/hangar/${encodeURIComponent(robot)}/clips`),
+  pinHangarClip: (robot: string, runId: string, iteration: number | null) =>
+    request<{ hero: HangarClip }>('PUT', `/api/v1/hangar/${encodeURIComponent(robot)}/hero`, undefined, { run_id: runId, iteration }),
+  unpinHangarClip: (robot: string) => request<{ ok: true }>('DELETE', `/api/v1/hangar/${encodeURIComponent(robot)}/hero`),
   runs: (q: RunQuery) =>
     get<RunPage>('/runs', {
       robot: q.robot,
@@ -1086,6 +1123,8 @@ export const keys = {
   experiments: (q: object) => ['lab', 'experiments', q] as const,
   experiment: (id: string) => ['lab', 'experiment', id] as const,
   robots: ['robots'] as const,
+  hangar: ['hangar'] as const,
+  hangarClips: (robot: string) => ['hangar', 'clips', robot] as const,
   runs: (q: RunQuery) => ['runs', q] as const,
   allRuns: ['runs'] as const,
   run: (id: string) => ['run', id] as const,

@@ -89,6 +89,7 @@ class LiveClient {
       qc?.invalidateQueries({ queryKey: keys.allLeaderboard });
       // Stage jobs move curriculum runs along.
       qc?.invalidateQueries({ queryKey: keys.allCurricula });
+      qc?.invalidateQueries({ queryKey: keys.hangar });
     }, RUNS_REFETCH_DEBOUNCE_MS);
   }
 

@@ -24,6 +24,7 @@ import { mountDesigns } from './designs';
 import { mountLab } from './lab';
 import { mountInsights } from './weakness';
 import { mountSystem, readLogChunk } from './system';
+import { clipsOf, heroClip, iso, learnStrip, stagesFor, taskLabel } from './hangar';
 
 const MAX_RUNS_PAGE = 200;
 const DEFAULT_MAX_POINTS = 1500;
@@ -37,6 +38,10 @@ const MODEL_PROJECTION = {
 const MODEL_ROW_PROJECTION = { reward_design_code: 0, export_report: 0 };
 const MAX_MODELS_PAGE = 200;
 const RUN_CHECKPOINTS = 200;
+/** Home-page clips picked by hand: one document per robot {robot, run_id, iteration, url, gif_url}. */
+const HERO_PINS = 'hangar_heroes';
+/** Finished training runs whose clips the home-page clip picker offers, newest first. */
+const MAX_PICKER_RUNS = 40;
 const MODEL_SORTS: { [key: string]: any } = {
   '-created': { create_date: -1, _id: -1 },
   created: { create_date: 1, _id: 1 },
@@ -76,6 +81,11 @@ export function createApiV1(ctx: Context): express.Router {
     const d = ctx.db();
     if (!d) throw new HttpError(503, 'database not connected yet');
     return d;
+  };
+
+  const knownRobot = (id: string): string => {
+    if (!ctx.robots().some((r: any) => r && r.id === id)) throw new HttpError(404, `no robot ${id}`);
+    return id;
   };
 
   const getJob = async (id: string, projection?: any) => {
@@ -607,6 +617,149 @@ export function createApiV1(ctx: Context): express.Router {
         return { ...r, model: { ...s, run: (s.run_id && runs[s.run_id]) || null } };
       }),
     };
+  }));
+
+  // One card per robot for the home page: its best model per task, how far along it is,
+  // what it is doing now, a clip of its best policy and clips of how it learned.
+  api.get('/hangar', route(async () => {
+    const d = db();
+    const jobs = d.collection('jobs');
+    const { videos: _videos, ...CLIP_PROJECTION } = SUMMARY_PROJECTION;
+    // Clips picked by hand on the home page (PUT /hangar/:robot/hero), one per robot.
+    const pins: { [robot: string]: any } = {};
+    (await d.collection(HERO_PINS).find({}).toArray()).forEach((p: any) => { pins[String(p.robot)] = p; });
+    const items = await Promise.all(ctx.robots().filter(Boolean).map(async (r: any) => {
+      const id: string = r.id;
+      const name: string = r.display_name || id;
+      const mjlab = isMjlab(ctx, id);
+      const mine = robotFilter(id);
+      const metric = DEFAULT_METRIC[mjlab ? 'mjlab' : 'car'];
+      const catalogue = mjlab ? MJLAB_METRICS : CAR_METRICS;
+      const [trained, trainedCount, active, queued, latest, curricula, board] = await Promise.all([
+        jobs.find({ $and: [mine, { job_type: 'TRAIN', status: 'DONE' }] }, { projection: CLIP_PROJECTION })
+          .sort({ ended_at: -1, _id: -1 }).limit(30).toArray(),
+        jobs.countDocuments({ $and: [mine, { job_type: 'TRAIN', status: 'DONE' }] }),
+        jobs.find({ $and: [mine, { status: { $in: ['IN_PROGRESS', 'PAUSE_REQUESTED', 'PAUSED'] } }] }, { projection: SUMMARY_PROJECTION })
+          .sort({ started_at: -1 }).limit(1).toArray(),
+        jobs.countDocuments({ $and: [mine, { status: 'NOT_STARTED' }] }),
+        jobs.find(mine, { projection: { create_date: 1, started_at: 1, ended_at: 1 } }).sort({ create_date: -1 }).limit(1).toArray(),
+        d.collection('curriculum_runs').find({ robot: id }, { projection: { status: 1, curriculum_name: 1, ended_at: 1, updated_at: 1 } }).toArray(),
+        leaderboard(id, metric, '', 'main', 1),
+      ]);
+
+      const byId: { [id: string]: any } = {};
+      board.models.forEach((m: any) => { byId[String(m._id)] = m; });
+      const taskOf = (m: any) => (mjlab ? m.task_id : carCourse(m)) || null;
+      // The card (stats, skills and clips) leads with the promoted model, the one to deploy.
+      // Otherwise ties on the metric (several models at 0% falls) go to the higher mean
+      // return, not to whichever model the leaderboard happened to list first.
+      const promoted = await d.collection('models').findOne(
+        { $and: [mine, { promoted_at: { $exists: true } }] }, { projection: { job_id: 1 } });
+      const promotedId = promoted ? String(promoted._id) : null;
+      const returnOf = (id: string) => {
+        const r = mjlab && byId[id] && byId[id].eval_results ? Number(byId[id].eval_results.mean_return) : NaN;
+        return Number.isFinite(r) ? r : -Infinity;
+      };
+      const ranked = [...board.ranked].sort((a: any, b: any) =>
+        Number(String(b.model_id) === promotedId) - Number(String(a.model_id) === promotedId)
+        || (a.stats.mean === b.stats.mean ? Math.sign(returnOf(b.model_id) - returnOf(a.model_id)) || 0 : 0)
+        || a.rank - b.rank);
+      const skills: any[] = [];
+      for (const row of ranked) {
+        const m = byId[row.model_id];
+        const task = taskOf(m);
+        if (!task || skills.some((s) => s.task === task)) continue;
+        skills.push({
+          task, label: taskLabel(task, name), model_id: row.model_id, value: row.stats.mean,
+          mean_return: mjlab && m.eval_results ? Number(m.eval_results.mean_return) : null, at: row.last_at,
+        });
+      }
+      const top = ranked[0];
+      const bestModel = top ? byId[top.model_id] : null;
+      const heroModel = promoted || bestModel;
+      const bestJob = heroModel && heroModel.job_id
+        ? await jobs.findOne(idFilter(String(heroModel.job_id)), { projection: CLIP_PROJECTION })
+        : null;
+
+      const lineageRoot = bestJob || trained.find((j: any) => clipsOf(j).length) || null;
+      // Finished stages only: a cancelled stage's few clips aren't the policy to show.
+      const lineage = lineageRoot && lineageRoot.curriculum_run_id
+        ? await jobs.find({ curriculum_run_id: String(lineageRoot.curriculum_run_id), job_type: 'TRAIN', status: 'DONE' }, { projection: CLIP_PROJECTION })
+          .sort({ create_date: 1, _id: 1 }).toArray()
+        : lineageRoot ? [lineageRoot] : [];
+
+      const passed = curricula.filter((c: any) => c.status === 'PASSED');
+      const last = latest[0];
+      const learn = learnStrip(lineage);
+      return {
+        id,
+        display_name: name,
+        badge_color: r.badge_color || null,
+        engine: r.engine || null,
+        iter_label: r.iter_label || null,
+        metric: { key: metric, ...catalogue[metric] },
+        trained_runs: trainedCount,
+        queued,
+        active: active[0] ? summarize(ctx, active[0]) : null,
+        last_activity: last ? iso(last.ended_at || last.started_at || last.create_date) : null,
+        best: skills[0] || null,
+        skills,
+        stages: stagesFor({
+          trained,
+          evaluated: board.ranked.length > 0,
+          evaluatedAt: board.ranked.map((x: any) => x.last_at).filter(Boolean).sort()[0] || null,
+          curriculumSupported: Boolean(r.curriculum && r.curriculum.enabled),
+          passedCurricula: passed,
+          budgetOf: (j) => summarize(ctx, j).budget,
+        }),
+        curricula: { passed: passed.length, total: curricula.length },
+        hero: pins[id]
+          ? { run_id: String(pins[id].run_id), iteration: pins[id].iteration ?? null, url: pins[id].url, gif_url: pins[id].gif_url ?? null, pinned: true }
+          : (() => { const c = learn.length ? learn[learn.length - 1] : heroClip(bestJob, trained); return c ? { ...c, pinned: false } : null; })(),
+        learn,
+      };
+    }));
+    return { robots: items };
+  }));
+
+  // Every clip of a robot's finished training runs (newest run first), for picking its card's clip.
+  api.get('/hangar/:robot/clips', route(async (req) => {
+    const robot = knownRobot(req.params.robot);
+    const d = db();
+    const [runs, pin] = await Promise.all([
+      d.collection('jobs').find({ $and: [robotFilter(robot), { job_type: 'TRAIN', status: 'DONE' }] },
+        { projection: { name: 1, videos: 1, robot: 1, curriculum_name: 1, curriculum_stage_name: 1 } })
+        .sort({ ended_at: -1, _id: -1 }).limit(MAX_PICKER_RUNS).toArray(),
+      d.collection(HERO_PINS).findOne({ robot }),
+    ]);
+    const clips = runs.flatMap((j: any) => {
+      const runName = j.name || (j.curriculum_name ? `${j.curriculum_name} · ${j.curriculum_stage_name || ''}` : null);
+      return clipsOf(j).map((c) => ({ ...c, run_name: runName }));
+    });
+    return { clips, pinned: pin ? { run_id: String(pin.run_id), iteration: pin.iteration ?? null } : null };
+  }));
+
+  // Pin one clip of a run as the robot's card clip; body {run_id, iteration}.
+  api.put('/hangar/:robot/hero', route(async (req) => {
+    const robot = knownRobot(req.params.robot);
+    const body = req.body || {};
+    if (!body.run_id) throw new HttpError(400, 'run_id is required');
+    const iteration = body.iteration === null || body.iteration === undefined ? null : Number(body.iteration);
+    const job = await db().collection('jobs').findOne(idFilter(String(body.run_id)), { projection: { videos: 1, robot: 1 } });
+    if (!job) throw new HttpError(404, `run ${body.run_id} not found`);
+    if (robotOf(job) !== robot) throw new HttpError(400, `run ${body.run_id} belongs to ${robotOf(job)}, not ${robot}`);
+    const clip = clipsOf(job).find((c) => c.iteration === iteration);
+    if (!clip) throw new HttpError(404, `run ${body.run_id} has no clip at iteration ${iteration}`);
+    const pin = { robot, run_id: clip.run_id, iteration: clip.iteration, url: clip.url, gif_url: clip.gif_url, pinned_at: new Date().toISOString() };
+    await db().collection(HERO_PINS).updateOne({ robot }, { $set: pin }, { upsert: true });
+    return { hero: { ...clip, pinned: true } };
+  }));
+
+  // Back to the automatic clip (the promoted or best model's run).
+  api.delete('/hangar/:robot/hero', route(async (req) => {
+    const robot = knownRobot(req.params.robot);
+    const r = await db().collection(HERO_PINS).deleteOne({ robot });
+    return { ok: true, removed: r.deletedCount };
   }));
 
   api.get('/models/:id', route(async (req) => {

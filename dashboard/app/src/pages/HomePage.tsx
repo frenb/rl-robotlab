@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, Plus } from 'lucide-react';
+import { Hangar, RobotSpotlight } from '../components/home/Hangar';
 import { HeadlineChart } from '../components/run/MetricsTab';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Card, Empty, Progress, Spinner } from '../components/ui';
@@ -76,9 +77,11 @@ function Section({ title, link, children }: { title: string; link?: boolean; chi
 }
 
 export function HomePage() {
-  const [robot] = useSelectedRobot();
+  const [robot, setRobot] = useSelectedRobot();
   const { data: robots } = useRobots();
   const scope = robot || undefined;
+  const hangar = useQuery({ queryKey: keys.hangar, queryFn: api.hangar });
+  const focused = robot ? hangar.data?.find((r) => r.id === robot) : undefined;
   const running = useRunList({ robot: scope, status: ['IN_PROGRESS', 'PAUSE_REQUESTED', 'PAUSED'], limit: 12 });
   const queued = useRunList({ robot: scope, status: ['NOT_STARTED'], limit: 1 });
   const failed = useRunList({ robot: scope, status: ['FAILED'], limit: 5 });
@@ -104,6 +107,14 @@ export function HomePage() {
           <Plus className="h-4 w-4" /> New run
         </Link>
       </div>
+
+      {robot ? (
+        focused && <RobotSpotlight robot={focused} />
+      ) : (
+        <Section title="Robots">
+          {hangar.isLoading ? <Spinner /> : hangar.data && <Hangar robots={hangar.data} onOpen={setRobot} />}
+        </Section>
+      )}
 
       <Section title="Running now">
         {running.isLoading ? (
