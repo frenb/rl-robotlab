@@ -36,6 +36,17 @@ export const SERVICE_LOGS: { [id: string]: { label: string; path: string; about:
   openbeni: { label: 'OpenBeni worker', path: '/tmp/beni_trainer.log', robot: 'openbeni', about: 'Current job only; truncated when a job starts' },
 };
 
+/** SERVICE_LOGS plus every other mjlab robot's worker, which writes /shared_tmp/<id>_trainer.log. */
+export function serviceLogs(robots: any[]): typeof SERVICE_LOGS {
+  const out = { ...SERVICE_LOGS };
+  for (const r of robots || []) {
+    if (r && r.engine === 'mjlab_rsl_rl' && !Object.values(out).some((s) => s.robot === r.id)) {
+      out[r.id] = { label: `${r.display_name || r.id} worker`, path: `/tmp/${r.id}_trainer.log`, robot: r.id, about: 'Current job only; truncated when a job starts' };
+    }
+  }
+  return out;
+}
+
 export interface LogChunk { available: boolean; note?: string | null; start: number; end: number; size?: number; text: string; reset?: boolean }
 
 /**
@@ -151,13 +162,14 @@ export function mountSystem(api: express.Router, ctx: Context, db: () => any, de
       mongo = { ok: false, error: String((e && (e as any).message) || e) };
     }
 
+    const services = serviceLogs(ctx.robots());
     const [workers, running, queued, paused, volumes, logs] = await Promise.all([
       d.collection('workers').find({}).toArray(),
       d.collection('jobs').find({ status: { $in: ['IN_PROGRESS', 'PAUSE_REQUESTED'] } }, { projection: SUMMARY_PROJECTION }).toArray(),
       d.collection('jobs').countDocuments({ status: 'NOT_STARTED' }),
       queuePaused(d),
       Promise.all(VOLUMES.map(async (v) => ({ ...v, ...(await volume(v.path)) }))),
-      Promise.all(Object.keys(SERVICE_LOGS).map(async (id) => ({ id, ...SERVICE_LOGS[id], ...(await fileInfo(SERVICE_LOGS[id].path)) }))),
+      Promise.all(Object.keys(services).map(async (id) => ({ id, ...services[id], ...(await fileInfo(services[id].path)) }))),
     ]);
     const robots = ctx.robots();
     const ids = robots.map((r) => r.id);
@@ -192,8 +204,9 @@ export function mountSystem(api: express.Router, ctx: Context, db: () => any, de
   }));
 
   api.get('/system/logs/:service', route(async (req) => {
-    const svc = SERVICE_LOGS[req.params.service];
-    if (!svc) throw new HttpError(404, `service must be one of ${Object.keys(SERVICE_LOGS).join(', ')}`);
+    const services = serviceLogs(ctx.robots());
+    const svc = services[req.params.service];
+    if (!svc) throw new HttpError(404, `service must be one of ${Object.keys(services).join(', ')}`);
     const offset = req.query.offset != null ? intParam(req.query.offset, 0, 0, 1e15) : null;
     return readLogChunk(svc.path, 0, offset, svc.about);
   }));

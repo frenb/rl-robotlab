@@ -1570,7 +1570,8 @@ export const createServer = (config): express.Application => {
   function specTaskId(robot: string, summary: any): string {
     if (robot === 'openbeni') return String(summary.openbeni_task || 'Beni-Velocity-Flat');
     if (robot === 'microduck') return String(summary.microduck_task || 'Mjlab-Velocity-Flat-MicroDuck');
-    return String(summary.microduck_task || '');
+    const manifest = robotCache.find((r) => r && r.id === robot);
+    return String(summary.microduck_task || (manifest && manifest.default_task) || '');
   }
 
   async function lintSpecCode(robot: string, code: string, taskId: string): Promise<string[]> {
