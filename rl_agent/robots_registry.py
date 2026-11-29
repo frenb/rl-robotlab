@@ -301,6 +301,15 @@ def load_manifests(base_dir: Path | str | None = None) -> dict[str, dict]:
     return manifests
 
 
+def reload_manifests(previous: dict[str, dict], base_dir: Path | str | None = None) -> tuple[dict[str, dict], Exception | None]:
+    """The manifests read again for a long-running service, or ``previous`` and the error when a read fails
+    (a half-written or invalid robot.yaml), so one bad file doesn't take the service's robots away."""
+    try:
+        return load_manifests(base_dir), None
+    except Exception as exc:  # noqa: BLE001
+        return previous, exc
+
+
 def list_robots(base_dir: Path | str | None = None) -> list[dict]:
     manifests = load_manifests(base_dir)
     order = {"roboracer": 0, "microduck": 1, "openbeni": 2}

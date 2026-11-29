@@ -481,3 +481,29 @@ def test_robot_without_curricula_fails_the_run():
     runner.robots = {"openbeni": OFF}
     runner.tick()
     assert store.runs["r1"]["status"] == "FAILED"
+
+
+def test_the_service_picks_up_a_robot_imported_after_it_started(tmp_path, monkeypatch, capsys):
+    from curriculum import service
+
+    def write(rid, enabled, text=None):
+        (tmp_path / rid).mkdir(exist_ok=True)
+        (tmp_path / rid / "robot.yaml").write_text(text or (
+            f"id: {rid}\ndisplay_name: {rid}\nmorphology: x\nengine: mjlab_rsl_rl\ncheckpoint_format: pt\n"
+            "supports:\n" + "".join(f"  {c}: false\n" for c in robots_registry.REQUIRED_SUPPORTS)
+            + f"curriculum:\n  enabled: {str(enabled).lower()}\n  budget_field: max_iterations\n"), encoding="utf-8")
+
+    real = robots_registry.load_manifests
+    monkeypatch.setattr(robots_registry, "load_manifests", lambda base_dir=None: real(tmp_path))
+    write("openbeni", True)
+    runner = Runner(FakeStore(), robots_registry.load_manifests(), log=lambda m: None)
+
+    write("qmini", True)
+    service.refresh_robots(runner)
+    assert runner.robots["qmini"]["curriculum"]["enabled"]
+    assert "now enabled for ['openbeni', 'qmini']" in capsys.readouterr().out
+
+    write("broken", True, text="id: [unclosed\n")
+    service.refresh_robots(runner)
+    assert sorted(runner.robots) == ["openbeni", "qmini"]
+    assert "keeping the previous set" in capsys.readouterr().out
