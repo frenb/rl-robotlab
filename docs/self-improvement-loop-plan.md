@@ -269,11 +269,109 @@ First set:
 | Skill | Benchmark cases check |
 |---|---|
 | `import-robot` | manifest validates; tasks register; a short training run starts, exports and records clips |
+| `author-task` | the model is fetched with its license; tasks register; the robot stands under zero actions; no NaNs under random actions; a short run raises the reward |
 | `develop-curriculum` | curriculum validates; stages warm-start; gates use available metrics |
 | `design-reward` | design lints; a short run trains without NaNs; it changes the intended terms only |
 | `change-ui` | type check and build pass; scripted browser task succeeds |
 | `create-metric` | the metric registers, computes on stored evals, and passes the replay checks |
 | `create-skill`, `improve-skill` | the new or edited skill's own benchmark score |
+
+**Built (Nov 23): `import-robot`, first case run by hand.**
+
+- `skills/README.md` indexes the set; the bridge lists each
+  `skills/<name>/SKILL.md` in its prompt from the front matter and reads the
+  file when a request matches (`skillLines` in `agent/src/agent.js`).
+- `skills/import-robot/`: `SKILL.md` (the procedure), `templates/mjlab/` (the
+  manifest, compose overlay and worker plugin, about fifteen small files with
+  `{{placeholders}}`) and `bench/go1.yaml`.
+- Shared code the templates sit on, all new files in `rl_agent/mjlab_core/`:
+  `train_entry.py` (mjlab's own `train` with the reward and experiment design
+  hooks), `export.py` (ONNX for any mjlab task), `task_listing.py` (what a
+  worker's `list_tasks.py` prints) and `gyms.py` (`TaskGyms`, gym sync by a
+  task-id pattern). Manifests gained `default_task` and `task_pattern`.
+- MCP tools (`mcp/console/src/tools/robots.js`): `scaffold_robot` (render and
+  write, dry run, refuses to overwrite, validates the manifest after writing),
+  `check_robot` (manifest, plugin files, worker heartbeat, gyms, seeded
+  designs, then the smoke job's finish, ONNX, export check and clips on disk)
+  and `start_robot_smoke` (a 30-iteration, 512-env TRAIN job with clips).
+- Shared code that named robots now reads the manifests: MCP media roots,
+  the reward-spec tool's robot list, the dashboard's worker logs and spec
+  default task, and the registry tests.
+- First import: Unitree Go1 (mjlab's own robot) on the `beni_trainer` image,
+  as `robots/go1`, `rl_agent/go1`, `compose/go1.yml` and the `go1-trainer`
+  service. All checks before the smoke test pass; a hand-run 4-iteration
+  train, export (48 observations, 12 actions) and clip worked in the
+  container. The queued smoke job runs when the queue reaches it.
+
+Not yet: the `skill_bench` runner, templates for non-mjlab robots, and
+`Start-Stack.ps1` picking up imported robots' overlays.
+
+**Built (Nov 23): `author-task`, first case Unitree Aliengo.** `import-robot`
+needs tasks that already exist; most robots with public MuJoCo models
+(`model_only` in `skills/import-robot/robot-index.yaml`) have none. This skill
+writes them.
+
+- `skills/author-task/`: `SKILL.md`, `templates/quadruped_velocity/` (mjlab's
+  Go1 velocity task, rough and flat, with the robot's bodies, feet, joints,
+  limits and pose as placeholders) and `bench/aliengo.yaml`.
+- Shared code, new files in `rl_agent/mjlab_core/`: `mjcf_prep.py` prepares a
+  raw model at load time (floor, motors and sensors removed; the IMU sensors
+  the velocity task reads added; margins zeroed; collision geoms and feet
+  named; PD gains from armature and a natural frequency; standing height from
+  the default pose) and `task_check.py` runs the checks. `train_entry.py` and
+  `export.py` now put `rl_agent/` on the import path so packages written into
+  `rl_agent/<id>/tasks` load.
+- MCP tools (`mcp/console/src/tools/tasks.js`): `fetch_robot_model` (a model
+  folder from GitHub at a pinned commit, with its license and a
+  `SOURCE.txt`), `scaffold_task` (dry run, refuses to overwrite) and
+  `check_task` (in a running `beni_trainer` container, never OpenBeni's).
+- Aliengo (`unitree_mujoco` at robot_descriptions' pin, BSD-3-Clause) is
+  `rl_agent/aliengo/tasks`. With mjlab's default 10 Hz gains on the model's
+  generic 0.01 armature it learned (reward -0.35 to 7.8 in 60 iterations) but
+  sat down under zero actions; at 14 Hz (77 N·m/rad, the range Aliengo
+  controllers use) it stands, on rough ground too, and learned faster
+  (0.13 to 20.6). Then imported with `import-robot` (`robots/aliengo`,
+  `compose/aliengo.yml`, `aliengo-trainer`): plugin tests and every check
+  before the smoke test pass; the smoke job waits in the queue.
+
+Built since: `humanoid_velocity` (mjlab's G1 task; feet are whole bodies,
+motors in groups) and `arm_reach` (fixed base, end effector to targets sampled
+around its home position; command and reward in `mjlab_core/reach.py`).
+`task_check` now judges standing by balance type: quadrupeds must stand, bipeds
+(`BALANCE = "dynamic"`) must stay up a median 1 s under held joints (mjlab's
+own G1 falls in 1.4 s, so "stands" was the wrong test), arms must hold their
+pose. Bench cases: Booster T1 (Menagerie, Apache-2.0; up 2.0 s, reward -3.6 to
+-1.0 in 60 iterations) and KUKA iiwa 14 (Menagerie, BSD-3; joint2 sags 0.15
+rad, reward 1.9 to 17.1). Neither is imported yet. Still to come: a lift
+template for arms with grippers.
+
+**Built (Nov 24): `design-reward`, cases Aliengo and OpenBeni.** A design for
+an mjlab robot (a `TERMS` delta on a task's reward) from a behaviour and its
+evidence: write down the intended terms first, then check the design against
+them.
+
+- `skills/design-reward/`: `SKILL.md` and `bench/aliengo_bounce.yaml` (a
+  custom vertical-bounce term plus a stronger `foot_clearance`) and
+  `bench/openbeni_jump_roll.yaml` (two roll weights doubled on the 35-term
+  jump task, without restating the rest).
+- `reward_design.lint` returns the `plan` (drop / override / add) when it
+  knows the task's terms, so `lint_reward_design` shows what a design changes.
+- `task_check.py --reward-design --design-plugin` applies a design through
+  the robot's own `reward_design.py` and checks that it applies (with each
+  touched term's weight and params before and after), that every term stays
+  finite under random actions (with each term's mean weighted value), that
+  custom terms never raise (in training they'd silently give 0), and that a
+  short run stays finite. The standing checks are skipped: they test the model.
+- MCP: `check_reward_design` (saved design or unsaved code; any mjlab robot,
+  OpenBeni's in another `beni_trainer` container) and
+  `get_reward_term_catalog` for any mjlab robot, not just MicroDuck.
+- Found while running the cases: OpenBeni's jump reward falls from scratch
+  (-31 to -82 in 60 iterations on its own terms), so a design's short run is
+  judged on staying finite and its trend is compared against `TERMS = {}`;
+  and a JSON list against a task's tuple is not an edit.
+
+Not yet: the case runs end at a saved design; the experiment that tests it
+against the current one is proposed, not run, by the cases.
 
 ## Phases
 
