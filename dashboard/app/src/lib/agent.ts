@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RunStatus } from './api';
+import { live } from './live';
 
 /** The agent bridge runs on this machine (agent/, `npm start`), not in the dashboard container. */
 export const AGENT_URL = localStorage.getItem('agentUrl') || 'http://127.0.0.1:8790';
 const SESSION_KEY = 'agentSession';
-const HIDDEN_USER = /^<(page_context|attached_file|conversation_summary)[\s>]/;
+const HIDDEN_USER = /^<(page_context|job_updates|attached_file|conversation_summary)[\s>]/;
 const SUMMARY_PREFIX = '<conversation_summary>';
 const COMPACT_ACK = 'Understood. I have the summary of our earlier conversation and will continue from it.';
 
@@ -81,7 +83,12 @@ export type ChatItem =
   | { kind: 'tool'; id: string; name: string; input: unknown; approval: Approval; preview?: EditPreview; result?: { ok: boolean; text: string; images?: string[] } }
   | { kind: 'summary'; text: string }
   | { kind: 'status'; text: string }
+  /** A job this chat follows changed status while the chat was open (shown only, not sent to the model). */
+  | { kind: 'job'; id: string; name: string | null; status: RunStatus | null; percent: number | null }
   | { kind: 'error'; text: string };
+
+/** A queue job the chat follows (the bridge's ledger): ones it created, looked at, or had open on the page. */
+export interface WatchedJob { id: string; name: string | null; status: RunStatus | null }
 
 export interface Usage {
   input_tokens?: number;
@@ -109,6 +116,7 @@ interface StoredSession extends Partial<ChatPrefs> {
   context?: ContextUse;
   todos?: Todo[];
   running?: boolean;
+  jobs?: Record<string, { name: string | null; status: RunStatus | null }>;
   messages: { role: 'user' | 'assistant'; content: Block[] }[];
 }
 
@@ -232,6 +240,7 @@ type AgentEvent =
   | { type: 'tool_result'; id: string; ok: boolean; text: string; images?: string[] }
   | { type: 'usage'; usage: Usage; context?: ContextUse }
   | { type: 'todos'; todos: Todo[] }
+  | { type: 'jobs'; jobs: WatchedJob[] }
   | { type: 'status'; text: string }
   | { type: 'compacted' }
   | { type: 'settings' }
@@ -300,7 +309,23 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
+  // The jobs this chat follows, with the status last shown for each, so a live change can be announced once.
+  const watched = useRef(new Map<string, WatchedJob>());
+  const setWatched = (jobs: WatchedJob[]) => {
+    watched.current = new Map(jobs.map((j) => [j.id, { ...j, status: watched.current.get(j.id)?.status ?? j.status }]));
+  };
+
+  useEffect(() => live.onRun((run, id) => {
+    const job = watched.current.get(id);
+    const status = run ? run.status : null;
+    if (!job || status === job.status) return;
+    job.status = status;
+    if (run?.name) job.name = run.name;
+    setItems((xs) => [...xs, { kind: 'job', id, name: job.name, status, percent: run ? run.percent_complete : null }]);
+  }), []);
+
   const show = useCallback((s: StoredSession) => {
+    setWatched(Object.entries(s.jobs ?? {}).map(([id, j]) => ({ id, name: j.name, status: j.status })));
     setItems(toItems(s));
     setUsage(s.usage || {});
     setContext(s.context ?? null);
@@ -318,6 +343,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setContext(null);
     setTodos([]);
     setLoadError(null);
+    watched.current = new Map();
     if (id) localStorage.setItem(SESSION_KEY, id);
     else localStorage.removeItem(SESSION_KEY);
     if (!id) return;
@@ -394,6 +420,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
             setUsage(e.usage);
             if (e.context) setContext(e.context);
           } else if (e.type === 'todos') setTodos(e.todos);
+          else if (e.type === 'jobs') setWatched(e.jobs);
           else if (e.type === 'unsent') unsentHandler.current?.(e.messages.map((m) => ({ text: m.text, images: m.images ?? [] })));
           else setItems((xs) => apply(xs, e));
         }

@@ -7,6 +7,7 @@ import { cursorSelection, modelInfo, requestParams, resolveModel } from './model
 import { streamChat } from './openai.js';
 import { loadSettings } from './settings.js';
 import { fileForViewer, previewChange } from './workspace.js';
+import { jobUpdates, noteContext, noteJobs, updatesBlock, watchedJobs } from './jobs.js';
 
 const MAX_RESULT_CHARS = 24_000;
 const UI_RESULT_CHARS = 6_000;
@@ -347,6 +348,7 @@ async function runTool(call, { session, byName, tools, emit, approve, signal }) 
     }
   }
   if (signal?.aborted) throw signal.reason ?? new Error('stopped');
+  if (!out.isError && out.text && noteJobs(session, call.name, out.text)) emit({ type: 'jobs', jobs: watchedJobs(session) });
   const pics = out.images || [];
   emit({
     type: 'tool_result', id: call.id, ok: !out.isError, text: clip(out.text, UI_RESULT_CHARS),
@@ -384,6 +386,14 @@ export async function runTurn({ session, text, context, options, attachments = [
   }
 
   const ctx = contextBlock(context);
+  noteContext(session, context);
+  let updates = null;
+  try {
+    updates = updatesBlock(await jobUpdates(session));
+  } catch (e) {
+    console.warn(`job updates for chat ${session.id} failed: ${e.message}`);
+  }
+  emit({ type: 'jobs', jobs: watchedJobs(session) });
   const files = attachmentBlocks(attachments);
   const imageBlocks = (list) => list.map((img) => ({ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } }));
   const pictures = imageBlocks(images);
@@ -393,7 +403,7 @@ export async function runTurn({ session, text, context, options, attachments = [
     return [...attachmentBlocks(m.attachments || []), ...imageBlocks(m.images || []), { type: 'text', text: m.text }];
   });
   const before = session.messages.length;
-  appendUserContent(session.messages, [...(ctx ? [ctx] : []), ...files, ...pictures, { type: 'text', text }]);
+  appendUserContent(session.messages, [...(ctx ? [ctx] : []), ...(updates ? [updates] : []), ...files, ...pictures, { type: 'text', text }]);
   if (!session.title) session.title = text.replace(/\s+/g, ' ').trim().slice(0, 80);
   const toolEnv = { session, byName, tools, emit, approve, signal };
 
@@ -404,7 +414,7 @@ export async function runTurn({ session, text, context, options, attachments = [
       selection: cursor.selection,
       contextLimit: cursor.context,
       preamble: [...system.map((b) => b.text), CURSOR_NOTE].join('\n\n'),
-      userText: [ctx?.text, ...files.map((f) => f.text), text].filter(Boolean).join('\n\n'),
+      userText: [ctx?.text, updates?.text, ...files.map((f) => f.text), text].filter(Boolean).join('\n\n'),
       images,
       toolDefs: [...listed, TODO_TOOL],
       web,

@@ -1,14 +1,38 @@
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { createContext, useContext, type MouseEvent, type ReactNode } from 'react';
+import { api, keys } from '../../lib/api';
+import { StatusBadge } from '../RunBits';
 import { CopyBlock, DiffLines, FileLink, looksLikeDiff, parseRepoHref, parseRepoPath } from './code';
 
 const Navigate = createContext<(href: string) => void>(() => {});
 
-/** In-app links navigate without reloading the page (and the chat with it); `repo:` links open the code viewer. */
+const RUN_HREF = /^\/app\/runs\/([0-9a-f]{24})(?:[?#]|$)/i;
+
+/** A run's current status beside a link to it; the live socket keeps the cached run up to date. */
+function RunChip({ id }: { id: string }) {
+  const { data } = useQuery({ queryKey: keys.run(id), queryFn: () => api.run(id), staleTime: 60_000, retry: false });
+  if (!data) return null;
+  const { status, percent_complete: pct } = data.run;
+  return (
+    <span className="ml-1 inline-flex items-center gap-1 align-middle text-[0.8em]">
+      <StatusBadge status={status} />
+      {status === 'IN_PROGRESS' && pct != null && <span className="tabular-nums text-muted-foreground">{Math.round(pct)}%</span>}
+    </span>
+  );
+}
+
+/** In-app links navigate without reloading the page (and the chat with it); `repo:` links open the code viewer; run links show the run's live status. */
 function Link({ href, children }: { href: string; children: ReactNode }) {
   const navigate = useContext(Navigate);
   const file = parseRepoHref(href);
   if (file) return <FileLink target={file} className="font-medium">{children}</FileLink>;
+  const run = RUN_HREF.exec(href)?.[1];
+  if (run) return <><PlainLink href={href} navigate={navigate}>{children}</PlainLink><RunChip id={run} /></>;
+  return <PlainLink href={href} navigate={navigate}>{children}</PlainLink>;
+}
+
+function PlainLink({ href, navigate, children }: { href: string; navigate: (href: string) => void; children: ReactNode }) {
   const external = !href.startsWith('/');
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!href.startsWith('/app') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

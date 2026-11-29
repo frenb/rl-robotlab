@@ -20,6 +20,7 @@ class LiveClient {
   private connectedBefore = false;
   private runsTimer: number | undefined;
   private queryClient: QueryClient | null = null;
+  private runListeners = new Set<(run: Run | null, id: string) => void>();
 
   start(queryClient: QueryClient) {
     if (this.queryClient) return;
@@ -65,8 +66,10 @@ class LiveClient {
     if (msg.type === 'run.updated' && msg.run) {
       const run = msg.run;
       qc.setQueryData<RunDetail>(keys.run(run.id), (old) => (old ? { ...old, run } : old));
+      this.runListeners.forEach((l) => l(run, run.id));
       this.refetchRunsSoon();
     } else if (msg.type === 'run.deleted') {
+      if (msg.id) this.runListeners.forEach((l) => l(null, msg.id!));
       this.refetchRunsSoon();
     } else if (msg.type === 'metrics.changed' && msg.id) {
       qc.invalidateQueries({ queryKey: keys.allMetrics(msg.id) });
@@ -87,6 +90,12 @@ class LiveClient {
       // Stage jobs move curriculum runs along.
       qc?.invalidateQueries({ queryKey: keys.allCurricula });
     }, RUNS_REFETCH_DEBOUNCE_MS);
+  }
+
+  /** Every job change as it streams in (null for a deleted job); returns the unsubscribe. */
+  onRun(listener: (run: Run | null, id: string) => void): () => void {
+    this.runListeners.add(listener);
+    return () => this.runListeners.delete(listener);
   }
 
   subscribe(runId: string): () => void {

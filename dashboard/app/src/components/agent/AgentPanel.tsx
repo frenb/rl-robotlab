@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
+  Activity, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
   Pencil, Plus, Search, Settings, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -539,6 +539,13 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
               <Summary key={i} text={it.text} />
             ) : it.kind === 'status' ? (
               <p key={i} className="text-xs italic text-muted-foreground">{it.text}</p>
+            ) : it.kind === 'job' ? (
+              <div key={i} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Activity className="h-3.5 w-3.5 shrink-0" />
+                {it.status
+                  ? <Markdown text={`Job update: [${(it.name || it.id.slice(-8)).replace(/[[\]]/g, '')}](/app/runs/${it.id})`} />
+                  : <span>{it.name || it.id.slice(-8)} was deleted</span>}
+              </div>
             ) : (
               <p key={i} className="flex gap-1.5 text-xs text-rose-600 dark:text-rose-400">
                 <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
