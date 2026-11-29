@@ -42,7 +42,7 @@ export function CurriculumRunsTable({ runs, showCurriculum = true, showRobot = f
                 </td>
               )}
               <td className="px-4 py-3">
-                <Link to="/curricula/runs/$runId" params={{ runId: r.id }}><CurriculumStatusBadge status={r.status} /></Link>
+                <Link to="/curricula/runs/$runId" params={{ runId: r.id }}><CurriculumStatusBadge status={r.status} jobStatus={r.current_job?.status} /></Link>
               </td>
               <td className="px-4 py-3">
                 <div className="flex items-center justify-between gap-2 text-xs">

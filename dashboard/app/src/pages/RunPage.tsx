@@ -3,13 +3,14 @@ import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, Ban, Check, Copy, GitCompareArrows, RotateCcw, Trophy, Waypoints } from 'lucide-react';
 import { compareSearch } from './ComparePage';
 import { useState, type ReactNode } from 'react';
+import { CurriculumStatusBadge } from '../components/curricula/CurriculumBits';
 import { confirmDialog, toast } from '../components/feedback';
 import { LogsTab } from '../components/run/LogsTab';
 import { LatestClip, MediaTab } from '../components/run/MediaTab';
 import { HeadlineChart, MetricsTab } from '../components/run/MetricsTab';
 import { RunActions } from '../components/run/RunActions';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
-import { Badge, Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
+import { Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
 import { api, keys, type CurriculumRunInfo, type Run } from '../lib/api';
 import { robotUi } from '../robots';
 import { cn, formatNumber, runDuration, shortId } from '../lib/utils';
@@ -167,9 +168,7 @@ function CurriculumCard({ cr, run }: { cr: CurriculumRunInfo; run: Run }) {
         <Link to="/curricula/runs/$runId" params={{ runId: cr.id }} className="font-medium hover:underline" title="Every stage, its gate and its retries">{cr.name ?? 'a curriculum'}</Link>
         {cr.attempt ? <span className="text-muted-foreground"> · attempt {cr.attempt + 1}</span> : null}
       </span>
-      <Badge tone={cr.status === 'RUNNING' ? 'blue' : cr.status === 'PASSED' ? 'green' : cr.status === 'CANCELLED' ? 'neutral' : CR_RETRYABLE.includes(cr.status ?? '') ? 'red' : 'neutral'}>
-        Curriculum {String(cr.status ?? 'unknown').toLowerCase().replace(/_/g, ' ')}
-      </Badge>
+      <CurriculumStatusBadge status={cr.status} jobStatus={cr.pending_job_status} prefix="Curriculum" />
       {cr.error && <span className="min-w-0 truncate text-xs text-rose-600 dark:text-rose-400" title={cr.error}>{cr.error}</span>}
       <div className="ml-auto flex gap-2">
         {cr.status === 'RUNNING' && (

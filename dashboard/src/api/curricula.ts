@@ -2,7 +2,7 @@
 // validator (create, update, start) stay on the classic routes in server.ts;
 // run transitions live here and are shared with those routes.
 import * as express from 'express';
-import { HttpError, idFilter, intParam, iso, route } from './http';
+import { HttpError, idFilter, intParam, iso, route, withObjectIds } from './http';
 import { CAR, Context, robotFilter, summarize, SUMMARY_PROJECTION } from './runs';
 
 export const ACTIVE_RUN = ['RUNNING', 'CANCEL_REQUESTED'];
@@ -227,14 +227,26 @@ export function mountCurricula(api: express.Router, ctx: Context, db: () => any)
       : [];
     const byCurriculum: { [id: string]: any[] } = {};
     runs.forEach((r: any) => { (byCurriculum[String(r.curriculum_id)] = byCurriculum[String(r.curriculum_id)] || []).push(r); });
+    // A RUNNING run's pending job says whether it is queued or training (the app's badge reads it).
+    const pendingIds = rows.map((c: any) => (byCurriculum[String(c._id)] || [])[0])
+      .filter((r: any) => r && r.status === 'RUNNING' && r.pending && r.pending.job_id).map((r: any) => String(r.pending.job_id));
+    const jobStatus: { [id: string]: string } = {};
+    if (pendingIds.length) {
+      const jobs = await db().collection('jobs').find({ _id: { $in: withObjectIds(pendingIds) } }, { projection: { status: 1 } }).toArray();
+      jobs.forEach((j: any) => { jobStatus[String(j._id)] = j.status; });
+    }
     return {
       items: rows.map((c: any) => {
         const mine = byCurriculum[String(c._id)] || [];
         const last = mine[0];
+        const pendingId = last && last.pending && last.pending.job_id ? String(last.pending.job_id) : null;
         return {
           ...curriculumSummary(c),
           runs: { total: mine.length, active: mine.filter((r) => ACTIVE_RUN.indexOf(r.status) >= 0).length },
-          last_run: last ? { id: String(last._id), status: last.status || null, created_at: iso(last.created_at), stage_index: last.stage_index || 0 } : null,
+          last_run: last ? {
+            id: String(last._id), status: last.status || null, created_at: iso(last.created_at), stage_index: last.stage_index || 0,
+            pending_job_status: (pendingId && jobStatus[pendingId]) || null,
+          } : null,
         };
       }),
     };

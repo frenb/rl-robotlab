@@ -1,13 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, X } from 'lucide-react';
-import type { CurriculumRunAction, CurriculumRunSummary, GateCheck, GateCondition } from '../../lib/api';
+import type { CurriculumRunAction, CurriculumRunSummary, GateCheck, GateCondition, RunStatus } from '../../lib/api';
 import { api, keys } from '../../lib/api';
 import { cn, formatNumber } from '../../lib/utils';
 import { confirmDialog, toast } from '../feedback';
 import { Badge, type Tone } from '../ui';
 
+// QUEUED, RUNNING and PAUSED read like the job statuses on the Runs page (StatusBadge).
 const STATUS: Record<string, { label: string; tone: Tone }> = {
+  QUEUED: { label: 'Queued', tone: 'neutral' },
   RUNNING: { label: 'Running', tone: 'blue' },
+  PAUSED: { label: 'Paused', tone: 'amber' },
   CANCEL_REQUESTED: { label: 'Cancelling', tone: 'amber' },
   PASSED: { label: 'Passed', tone: 'green' },
   FAILED_GATE: { label: 'Missed gate', tone: 'red' },
@@ -15,12 +18,32 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   CANCELLED: { label: 'Cancelled', tone: 'neutral' },
 };
 
-export function CurriculumStatusBadge({ status }: { status: string | null }) {
-  const s = (status && STATUS[status]) || { label: status ?? 'Unknown', tone: 'neutral' as Tone };
+export type CurriculumDisplayStatus = 'QUEUED' | 'RUNNING' | 'PAUSED' | string;
+
+/**
+ * What a curriculum run's badge says. The stored status is RUNNING from start to
+ * finish, so an active run takes its word from the job it waits on: queued until
+ * a worker claims it (or between jobs), then running, or paused.
+ */
+export function curriculumDisplayStatus(status: string | null, pendingJobStatus?: RunStatus | null): CurriculumDisplayStatus | null {
+  if (status !== 'RUNNING') return status;
+  if (pendingJobStatus === 'IN_PROGRESS' || pendingJobStatus === 'PAUSE_REQUESTED') return 'RUNNING';
+  if (pendingJobStatus === 'PAUSED') return 'PAUSED';
+  return 'QUEUED';
+}
+
+export function curriculumStatusLabel(display: CurriculumDisplayStatus | null): { label: string; tone: Tone } {
+  return (display && STATUS[display]) || { label: display ?? 'Unknown', tone: 'neutral' };
+}
+
+/** `jobStatus` is the status of the run's pending job (`current_job.status`, or `pending_job_status`). */
+export function CurriculumStatusBadge({ status, jobStatus, prefix }: { status: string | null; jobStatus?: RunStatus | null; prefix?: string }) {
+  const display = curriculumDisplayStatus(status, jobStatus);
+  const s = curriculumStatusLabel(display);
   return (
     <Badge tone={s.tone}>
-      {status === 'RUNNING' && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
-      {s.label}
+      {display === 'RUNNING' && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}
+      {prefix ? `${prefix} ${s.label.toLowerCase()}` : s.label}
     </Badge>
   );
 }

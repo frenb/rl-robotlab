@@ -1,22 +1,24 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
-  ArrowLeft, Ban, Check, CircleDashed, CornerDownRight, Film, FlaskConical, Loader2, RotateCcw, SkipForward, Trash2, X,
+  ArrowLeft, Ban, Check, CircleDashed, Clock, CornerDownRight, Film, FlaskConical, Loader2, Pause, RotateCcw, SkipForward, Trash2, X,
 } from 'lucide-react';
 import { useState, type ComponentType } from 'react';
-import { conditionText, CurriculumStatusBadge, StageLadder, useCurriculumRunAction, GateChecks } from '../components/curricula/CurriculumBits';
+import { conditionText, curriculumDisplayStatus, CurriculumStatusBadge, StageLadder, useCurriculumRunAction, GateChecks } from '../components/curricula/CurriculumBits';
 import { Modal } from '../components/Modal';
 import { RobotBadge, StatusBadge } from '../components/RunBits';
 import { Badge, Button, Card, Empty, Progress, Spinner, type Tone } from '../components/ui';
 import { api, keys, type CurriculumResult, type CurriculumRunDetail, type CurriculumRunJob, type Stage } from '../lib/api';
 import { cn, formatDuration, formatNumber, shortId, timeAgo } from '../lib/utils';
 
-type StageState = 'passed' | 'skipped' | 'running' | 'missed' | 'failed' | 'cancelled' | 'pending' | 'not_run';
+type StageState = 'passed' | 'skipped' | 'queued' | 'running' | 'paused' | 'missed' | 'failed' | 'cancelled' | 'pending' | 'not_run';
 
 const STATE: Record<StageState, { label: string; tone: Tone; icon: ComponentType<{ className?: string }>; ring: string }> = {
   passed: { label: 'Passed', tone: 'green', icon: Check, ring: 'bg-emerald-500 text-white' },
   skipped: { label: 'Gate skipped', tone: 'amber', icon: SkipForward, ring: 'bg-amber-500 text-white' },
-  running: { label: 'In progress', tone: 'blue', icon: Loader2, ring: 'bg-primary text-primary-foreground' },
+  queued: { label: 'Queued', tone: 'neutral', icon: Clock, ring: 'bg-muted text-foreground' },
+  running: { label: 'Running', tone: 'blue', icon: Loader2, ring: 'bg-primary text-primary-foreground' },
+  paused: { label: 'Paused', tone: 'amber', icon: Pause, ring: 'bg-amber-500 text-white' },
   missed: { label: 'Missed gate', tone: 'red', icon: X, ring: 'bg-rose-500 text-white' },
   failed: { label: 'Failed', tone: 'red', icon: X, ring: 'bg-rose-500 text-white' },
   cancelled: { label: 'Cancelled', tone: 'neutral', icon: Ban, ring: 'bg-muted-foreground text-white' },
@@ -30,7 +32,10 @@ function stageState(run: CurriculumRunDetail['run'], i: number): StageState {
   if (results.some((r) => r.skipped)) return 'skipped';
   if (i > run.stage_index) return 'pending';
   if (i < run.stage_index) return 'not_run';
-  if (run.status === 'RUNNING') return 'running';
+  if (run.status === 'RUNNING') {
+    const display = curriculumDisplayStatus(run.status, run.current_job?.status);
+    return display === 'PAUSED' ? 'paused' : display === 'QUEUED' ? 'queued' : 'running';
+  }
   if (run.status === 'FAILED_GATE') return 'missed';
   if (run.status === 'FAILED') return 'failed';
   return run.status === 'PASSED' ? 'passed' : 'cancelled';
@@ -194,7 +199,7 @@ export function CurriculumRunPage() {
           <div className="min-w-0">
             <h1 className="truncate text-2xl font-semibold tracking-tight">{run.curriculum_name ?? 'Curriculum run'}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <CurriculumStatusBadge status={run.status} />
+              <CurriculumStatusBadge status={run.status} jobStatus={run.current_job?.status} />
               <RobotBadge robot={run.robot} />
               {data.curriculum ? (
                 <Link to="/curricula/$curriculumId" params={{ curriculumId: data.curriculum.id }} className="hover:underline">

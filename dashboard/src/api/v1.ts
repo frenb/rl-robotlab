@@ -165,12 +165,16 @@ export function createApiV1(ctx: Context): express.Router {
     if (job.curriculum_run_id) {
       const cr = await db().collection('curriculum_runs').findOne(idFilter(String(job.curriculum_run_id)));
       if (cr) {
+        const pendingId = cr.pending && cr.pending.job_id ? String(cr.pending.job_id) : null;
+        const pendingJob = !pendingId ? null : pendingId === String(job._id) ? job
+          : await db().collection('jobs').findOne(idFilter(pendingId), { projection: { status: 1 } });
         curriculumRun = {
           id: String(cr._id), status: cr.status || null, name: cr.curriculum_name || job.curriculum_name || null,
           stage_index: typeof cr.stage_index === 'number' ? cr.stage_index : null,
           stage_count: Array.isArray(cr.stages) ? cr.stages.length : null,
           attempt: typeof cr.attempt === 'number' ? cr.attempt : null,
           error: cr.error || null,
+          pending_job_status: pendingJob ? pendingJob.status || null : null,
         };
       }
     }

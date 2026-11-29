@@ -2,23 +2,23 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight, ExternalLink, Waypoints } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
-import { api, keys, type CurriculumResult, type CurriculumRunJob, type Run } from '../../lib/api';
+import { api, keys, type CurriculumResult, type CurriculumRunJob, type CurriculumRunSummary, type Run } from '../../lib/api';
 import { cn, formatNumber, runDuration, shortId, timeAgo } from '../../lib/utils';
 import { RobotBadge } from '../RunBits';
 import { Badge, Spinner, type Tone } from '../ui';
-import { CurriculumStatusBadge, GateChecks, StageLadder } from './CurriculumBits';
+import { curriculumDisplayStatus, CurriculumStatusBadge, curriculumStatusLabel, GateChecks, StageLadder } from './CurriculumBits';
 
 const ACTIVE = new Set(['RUNNING', 'CANCEL_REQUESTED']);
 
 export const isActiveCurriculum = (status: string | null | undefined) => !!status && ACTIVE.has(status);
 
-function stageState(i: number, run: { status: string | null; stage_index: number }, results: CurriculumResult[]): { label: string; tone: Tone } {
+function stageState(i: number, run: CurriculumRunSummary, results: CurriculumResult[]): { label: string; tone: Tone } {
   const last = results.filter((r) => r.stage_index === i).at(-1);
   if (last?.passed) return { label: 'Passed', tone: 'green' };
   if (last?.skipped) return { label: 'Gate skipped', tone: 'amber' };
   if (run.status === 'PASSED' || i < run.stage_index) return { label: 'Done', tone: 'green' };
   if (i > run.stage_index) return { label: 'Not reached', tone: 'neutral' };
-  if (run.status === 'RUNNING') return { label: 'Current', tone: 'blue' };
+  if (run.status === 'RUNNING') return curriculumStatusLabel(curriculumDisplayStatus(run.status, run.current_job?.status));
   if (run.status === 'FAILED_GATE') return { label: 'Missed gate', tone: 'red' };
   if (run.status === 'FAILED') return { label: 'Failed', tone: 'red' };
   return { label: 'Stopped here', tone: 'neutral' };
@@ -96,7 +96,7 @@ export function CurriculumRunGroup({
         <td className="px-4 py-3 align-middle">
           {cr ? (
             <div className="flex flex-col items-start gap-1">
-              <CurriculumStatusBadge status={cr.status} />
+              <CurriculumStatusBadge status={cr.status} jobStatus={cr.current_job?.status} />
               <span className="text-xs text-muted-foreground">
                 Stage {Math.min(cr.stage_index + 1, cr.stage_count)} of {cr.stage_count}{cr.stage_name ? ` · ${cr.stage_name}` : ''}
               </span>

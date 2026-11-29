@@ -61,6 +61,8 @@ export interface CurriculumRunInfo {
   stage_count: number | null;
   attempt: number | null;
   error: string | null;
+  /** Status of the job the run waits on (queued vs training); null between jobs. */
+  pending_job_status?: RunStatus | null;
 }
 
 export interface RunDetail {
@@ -407,7 +409,7 @@ export interface CurriculumSummary {
   created_at: string | null;
   updated_at: string | null;
   runs?: { total: number; active: number };
-  last_run?: { id: string; status: string | null; created_at: string | null; stage_index: number } | null;
+  last_run?: { id: string; status: string | null; created_at: string | null; stage_index: number; pending_job_status?: RunStatus | null } | null;
 }
 
 export type CurriculumRunAction = 'cancel' | 'retry' | 'skip' | 'delete';

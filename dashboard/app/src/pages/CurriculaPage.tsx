@@ -121,7 +121,7 @@ export function CurriculaPage() {
                   </div>
                   <div className="mt-auto flex items-center gap-2 text-xs text-muted-foreground">
                     <span>{c.runs?.total ? `${c.runs.total} run${c.runs.total === 1 ? '' : 's'}` : 'Never run'}</span>
-                    {c.last_run && <CurriculumStatusBadge status={c.last_run.status} />}
+                    {c.last_run && <CurriculumStatusBadge status={c.last_run.status} jobStatus={c.last_run.pending_job_status} />}
                     {c.last_run && <span>{timeAgo(c.last_run.created_at)}</span>}
                   </div>
                 </Card>
