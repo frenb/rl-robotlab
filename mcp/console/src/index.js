@@ -20,6 +20,7 @@ import * as media from './tools/media.js';
 import * as experiments from './tools/experiments.js';
 import * as robots from './tools/robots.js';
 import * as tasks from './tools/tasks.js';
+import * as services from './tools/services.js';
 
 export function createServer() {
   const server = new McpServer(
@@ -36,12 +37,14 @@ export function createServer() {
         + 'Experiments (create_experiment) compare a control with arms over several seeds at idle priority and '
         + 'propose, apply or reject the change on a confidence interval. '
         + 'Importing a new robot follows skills/import-robot/SKILL.md: scaffold_robot, check_robot, start_robot_smoke. '
+        + 'When a stack service is stale or stuck, check it with list_services and tail_service_log and restart it with '
+        + 'restart_services rather than asking the user to run docker commands. '
         + 'Creating training jobs: pass only the settings the user gave. create_job answers needs_decision when the expert '
         + 'demos, iterations, reward design or experiment design are open or ambiguous; ask the user those questions, '
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks]) {
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services]) {
     group.register(server);
   }
   return server;

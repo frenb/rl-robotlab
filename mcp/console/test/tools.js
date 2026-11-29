@@ -19,7 +19,8 @@ const names = new Set(tools.map((t) => t.name));
 const required = ['list_jobs', 'create_job', 'get_weakness_map', 'get_difficult_sections',
   'suggest_start_gates', 'list_models', 'lint_reward_design', 'list_proposals', 'get_unity_clients', 'set_unity_clients', 'get_gym', 'get_reward_term_catalog',
   'list_reward_specs', 'write_task_reward_spec', 'get_task_reward_spec_write',
-  'scaffold_robot', 'check_robot', 'start_robot_smoke', 'start_robot_worker', 'run_robot_tests'];
+  'scaffold_robot', 'check_robot', 'start_robot_smoke', 'start_robot_worker', 'run_robot_tests',
+  'list_services', 'tail_service_log', 'restart_services'];
 const missing = required.filter((n) => !names.has(n));
 const undocumented = tools.filter((t) => !t.description).map((t) => t.name);
 
@@ -38,4 +39,24 @@ if (missing.length || undocumented.length) {
   assert.deepEqual(frameTimes(10, 4), [1.25, 3.75, 6.25, 8.75]);
   assert.deepEqual(frameTimes(0, 4), [0]);
   console.log('media helpers: ok');
+}
+
+{
+  const { restartBlocks, serviceRobots, stackCompose } = await import('../src/tools/services.js');
+  const assert = (await import('node:assert/strict')).default;
+  const jobs = [{ _id: 'j1', robot: 'qmini', status: 'IN_PROGRESS' }, { _id: 'j2', status: 'IN_PROGRESS' }, { _id: 'j3', robot: 'go1', status: 'DONE' }];
+  const map = { 'qmini-trainer': 'qmini', 'go1-trainer': 'go1' };
+  const blocks = restartBlocks(['curriculum-runner', 'mongo', 'qmini-trainer', 'go1-trainer', 'ros-server-1'], jobs, map);
+  assert.deepEqual(Object.keys(blocks).sort(), ['mongo', 'qmini-trainer', 'ros-server-1']);
+  assert.match(blocks['qmini-trainer'], /job j1/);
+  assert.match(blocks['ros-server-1'], /job j2 \(roboracer\)/);
+  assert.deepEqual(serviceRobots({ services: {
+    'duck-trainer': { environment: { ROBOT_TYPE: 'microduck', DATABASE_NAME: 'robotaxi' } },
+    'qmini-trainer': { environment: ['ROBOT_TYPE=qmini'] },
+    'curriculum-runner': { environment: { DATABASE_NAME: 'robotaxi' } },
+  } }), { 'duck-trainer': 'microduck', 'qmini-trainer': 'qmini' });
+  const compose = stackCompose();
+  assert.deepEqual(compose.slice(0, 3), ['compose', '-f', 'docker-compose.yml']);
+  assert.ok(compose.includes('compose/scale.yml'));
+  console.log('services helpers: ok');
 }
