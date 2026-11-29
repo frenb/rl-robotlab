@@ -21,6 +21,7 @@ import * as experiments from './tools/experiments.js';
 import * as robots from './tools/robots.js';
 import * as tasks from './tools/tasks.js';
 import * as services from './tools/services.js';
+import * as dashboard from './tools/dashboard.js';
 
 export function createServer() {
   const server = new McpServer(
@@ -44,7 +45,7 @@ export function createServer() {
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services]) {
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard]) {
     group.register(server);
   }
   return server;

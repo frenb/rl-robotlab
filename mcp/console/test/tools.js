@@ -20,7 +20,7 @@ const required = ['list_jobs', 'create_job', 'get_weakness_map', 'get_difficult_
   'suggest_start_gates', 'list_models', 'lint_reward_design', 'list_proposals', 'get_unity_clients', 'set_unity_clients', 'get_gym', 'get_reward_term_catalog',
   'list_reward_specs', 'write_task_reward_spec', 'get_task_reward_spec_write',
   'scaffold_robot', 'check_robot', 'start_robot_smoke', 'start_robot_worker', 'run_robot_tests',
-  'list_services', 'tail_service_log', 'restart_services'];
+  'list_services', 'tail_service_log', 'restart_services', 'build_dashboard'];
 const missing = required.filter((n) => !names.has(n));
 const undocumented = tools.filter((t) => !t.description).map((t) => t.name);
 
