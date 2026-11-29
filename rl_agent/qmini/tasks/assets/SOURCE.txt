@@ -1,0 +1,4 @@
+https://github.com/unitreerobotics/Qmini/tree/f6f3fef723f8bb434f9d2679dfb6053b0aca93a8/urdf
+license: LICENSE (CC BY-NC-SA 4.0)
+fetched: 2026-11-27T19:53:05.918Z
+note: meshes from upstream; Qmini.xml is an MJCF conversion of urdf/Qmini.urdf with floating_base_joint enabled.

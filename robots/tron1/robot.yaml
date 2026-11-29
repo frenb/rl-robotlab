@@ -1,0 +1,48 @@
+# Declarative manifest for LimX TRON1. Written by the import-robot skill
+# (scaffold_robot); published to db.robots when the tron1 worker starts and
+# read by rl_agent/robots_registry.py.
+
+id: tron1
+display_name: LimX TRON1
+morphology: biped
+description: "LimX Dynamics TRON1 multi-modal biped (sole-foot SF_TRON1A, 8 DoF): velocity tracking via author-task humanoid_velocity (MJCF from limxdynamics/tron1-robot-description, Apache-2.0)."
+badge_color: violet
+
+engine: mjlab_rsl_rl
+worker_queue_id: tron1
+models_dir: /tron1_rl/logs
+saved_models_subdir: tron1
+media_prefix: /tron1_rl/logs/
+checkpoint_format: pt
+export_formats: [onnx]
+recurrent: false
+default_task: Mjlab-Velocity-Flat-LimX-TRON1
+# Tasks this robot owns: every registered mjlab task id matching this pattern.
+task_pattern: "-LimX-TRON1$"
+
+course_label: Task
+iter_label: Max iters
+default_job_types: [TRAIN, EVAL, EXPORT, VIDEO]
+
+supports:
+  eval: true
+  export: true
+  video: true
+  weakness_map: false
+  demos: false
+  unity_clients: false
+  reward_specs: false
+  live_view: false
+
+# Curriculum builder (rl_agent/curriculum). A warm start passes
+# --agent.resume, which restores the whole rsl_rl runner state, so carry is
+# all of these or none. Gates read an EVAL job's eval_results.
+curriculum:
+  enabled: true
+  budget_field: max_iterations
+  checkpoint_field: tron1_checkpoint
+  carry: [weights, optimizer, entropy, normalizer]
+  carry_atomic: true
+  carry_same_task: true
+  early_stop: false
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]

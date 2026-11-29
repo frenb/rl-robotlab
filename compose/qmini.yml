@@ -1,0 +1,60 @@
+# Unitree Qmini overlay: adds the qmini-trainer service, which runs the qmini
+# job worker (rl_agent/qmini/worker.py) and claims robot="qmini" jobs from
+# the shared queue. Written by the import-robot skill. Opt-in:
+#
+#   docker compose -f docker-compose.yml -f compose/scale.yml -f compose/qmini.yml up -d qmini-trainer
+#
+# Checkpoints land in ../saved_models/qmini/rsl_rl/<experiment>/<run>/ and
+# per-job logs in ../saved_models/qmini/jobs/.
+
+services:
+  qmini-trainer:
+    image: ${IMAGE_PREFIX:-}beni_trainer:latest
+    restart: unless-stopped
+    command: python -u /python_ws/src/qmini/worker.py
+    working_dir: /qmini_rl
+    stop_grace_period: 60s
+    environment:
+      - ROBOT_TYPE=qmini
+      - DATABASE_NAME=robotaxi
+      - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
+      - MJLAB_REGISTER=qmini.tasks
+      - WANDB_MODE=disabled
+      - GALLIUM_DRIVER=d3d12
+      - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+      - type: bind
+        source: ../saved_models/qmini
+        target: /qmini_rl/logs
+      - type: bind
+        source: ./rl_agent
+        target: /python_ws/src
+      - type: bind
+        source: ./robots
+        target: /robots
+        read_only: true
+      - type: volume
+        source: tmpdata
+        target: /shared_tmp
+      - type: volume
+        source: qmini_warp_cache
+        target: /root/.cache/warp
+    shm_size: 8gb
+
+volumes:
+  qmini_warp_cache:

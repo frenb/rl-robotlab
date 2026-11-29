@@ -17,7 +17,8 @@ def test_repo_manifests_load_and_validate():
     base = robots_dir if robots_dir.is_dir() else None
     robots = robots_registry.list_robots(base)
     ids = [r["id"] for r in robots]
-    assert ids == ["roboracer", "microduck", "openbeni"]
+    assert ids[:3] == ["roboracer", "microduck", "openbeni"]
+    assert len(set(ids)) == len(ids)
 
     car = robots_registry.get_robot("roboracer", base)
     assert car["engine"] == "tf_agents_unity"
@@ -118,8 +119,8 @@ def test_seed_robots_upserts_into_mongo_like_collection():
     db = FakeDb()
     base = (REPO_ROOT / "robots") if (REPO_ROOT / "robots").is_dir() else None
     count = robots_registry.seed_robots(db, base_dir=base)
-    assert count == 3
-    assert set(db.robots.docs) == {"roboracer", "microduck", "openbeni"}
+    assert count == len(robots_registry.list_robots(base))
+    assert {"roboracer", "microduck", "openbeni"} <= set(db.robots.docs)
     assert db.robots.docs["microduck"]["engine"] == "mjlab_rsl_rl"
 
 

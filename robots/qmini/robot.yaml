@@ -1,0 +1,48 @@
+# Declarative manifest for Unitree Qmini. Written by the import-robot skill
+# (scaffold_robot); published to db.robots when the qmini worker starts and
+# read by rl_agent/robots_registry.py.
+
+id: qmini
+display_name: Unitree Qmini
+morphology: biped
+description: "Unitree Qmini open-source 3D-printable biped (10 DoF legs): velocity tracking via author-task humanoid_velocity (MJCF from unitreerobotics/Qmini URDF, CC BY-NC-SA 4.0)."
+badge_color: #5B8C5A
+
+engine: mjlab_rsl_rl
+worker_queue_id: qmini
+models_dir: /qmini_rl/logs
+saved_models_subdir: qmini
+media_prefix: /qmini_rl/logs/
+checkpoint_format: pt
+export_formats: [onnx]
+recurrent: false
+default_task: Mjlab-Velocity-Flat-Unitree-Qmini
+# Tasks this robot owns: every registered mjlab task id matching this pattern.
+task_pattern: "-Unitree-Qmini$"
+
+course_label: Task
+iter_label: Max iters
+default_job_types: [TRAIN, EVAL, EXPORT, VIDEO]
+
+supports:
+  eval: true
+  export: true
+  video: true
+  weakness_map: false
+  demos: false
+  unity_clients: false
+  reward_specs: false
+  live_view: false
+
+# Curriculum builder (rl_agent/curriculum). A warm start passes
+# --agent.resume, which restores the whole rsl_rl runner state, so carry is
+# all of these or none. Gates read an EVAL job's eval_results.
+curriculum:
+  enabled: true
+  budget_field: max_iterations
+  checkpoint_field: qmini_checkpoint
+  carry: [weights, optimizer, entropy, normalizer]
+  carry_atomic: true
+  carry_same_task: true
+  early_stop: false
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]

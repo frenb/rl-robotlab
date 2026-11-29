@@ -1,0 +1,93 @@
+<mujoco model="Qmini">
+  <compiler angle="radian" meshdir="meshes" discardvisual="false"/>
+  <asset>
+    <mesh name="base_link" file="base_link.STL"/>
+    <mesh name="LL_hip_yaw" file="LL_hip_yaw.STL"/>
+    <mesh name="LL_hip_roll" file="LL_hip_roll.STL"/>
+    <mesh name="LL_hip_pitch" file="LL_hip_pitch.STL"/>
+    <mesh name="LL_knee" file="LL_knee.STL"/>
+    <mesh name="LL_ankle" file="LL_ankle.STL"/>
+    <mesh name="RL_hip_yaw" file="RL_hip_yaw.STL"/>
+    <mesh name="RL_hip_roll" file="RL_hip_roll.STL"/>
+    <mesh name="RL_hip_pitch" file="RL_hip_pitch.STL"/>
+    <mesh name="RL_knee" file="RL_knee.STL"/>
+    <mesh name="RL_ankle" file="RL_ankle.STL"/>
+  </asset>
+  <worldbody>
+    <body name="base_link" pos="0 0 0.45">
+      <freejoint name="floating_base_joint"/>
+      <inertial pos="-0.014456 5.6e-05 -0.041502" mass="4.7754"
+        fullinertia="0.026652 0.04973 0.049037 -6e-06 -0.006659 -9e-06"/>
+      <geom type="mesh" mesh="base_link" contype="1" conaffinity="1"/>
+      <geom type="mesh" mesh="base_link" contype="0" conaffinity="0" group="1"/>
+
+      <body name="LL_hip_yaw" pos="0 0.055 0">
+        <inertial pos="0.001558 0.000796 -0.10656" mass="0.73407"
+          fullinertia="0.001096 0.000691 0.000544 1e-06 7e-06 4e-06"/>
+        <joint name="LL-joint1" type="hinge" axis="0 0 1" range="-0.349 0.525" actuatorfrcrange="-20 20"/>
+        <geom type="mesh" mesh="LL_hip_yaw" contype="0" conaffinity="0" group="1"/>
+        <body name="LL_hip_roll" pos="0 0.054 -0.1073">
+          <inertial pos="0.028723 -0.018625 1.5e-05" mass="0.072409"
+            fullinertia="0.000148 5.7e-05 0.000112 1.6e-05 0 0"/>
+          <joint name="LL-joint2" type="hinge" axis="1 0 0" range="-0.275 0.698" actuatorfrcrange="-60 60"/>
+          <geom type="mesh" mesh="LL_hip_roll" contype="0" conaffinity="0" group="1"/>
+          <body name="LL_hip_pitch" pos="0.0165 0.028 0">
+            <inertial pos="-0.040715 0.019181 -0.04067" mass="1.4071"
+              fullinertia="0.003407 0.006531 0.00343 -6e-06 -0.002303 -4e-06"/>
+            <joint name="LL-joint3" type="hinge" axis="0 1 0" range="-0.61 1.483" actuatorfrcrange="-20 20"/>
+            <geom type="mesh" mesh="LL_hip_pitch" contype="1" conaffinity="1"/>
+            <geom type="mesh" mesh="LL_hip_pitch" contype="0" conaffinity="0" group="1"/>
+            <body name="LL_knee" pos="-0.081317 -0.0003 -0.081317">
+              <inertial pos="0.048081 0.002331 -0.13228" mass="0.76749"
+                fullinertia="0.001333 0.001852 0.000662 -2.6e-05 0.000282 7e-05"/>
+              <joint name="LL-joint4" type="hinge" axis="0 1 0" range="-1.117 1.047" actuatorfrcrange="-20 20"/>
+              <geom type="mesh" mesh="LL_knee" contype="1" conaffinity="1"/>
+              <geom type="mesh" mesh="LL_knee" contype="0" conaffinity="0" group="1"/>
+              <body name="LL_ankle" pos="0.053013 0.0228 -0.14565">
+                <inertial pos="0.013735 -0.006344 -0.045775" mass="0.2038"
+                  fullinertia="0.000225 0.000653 0.000505 1.1e-05 0 -4e-05"/>
+                <joint name="LL-joint5" type="hinge" axis="0 1 0" range="-1.396 1.221" actuatorfrcrange="-20 20"/>
+                <geom type="mesh" mesh="LL_ankle" contype="1" conaffinity="1"/>
+                <geom type="mesh" mesh="LL_ankle" contype="0" conaffinity="0" group="1"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="RL_hip_yaw" pos="0 -0.055 0">
+        <inertial pos="0.001558 -0.000796 -0.10656" mass="0.73407"
+          fullinertia="0.001096 0.000691 0.000544 -1e-06 7e-06 -4e-06"/>
+        <joint name="RL-joint1" type="hinge" axis="0 0 1" range="-0.525 0.349" actuatorfrcrange="-20 20"/>
+        <geom type="mesh" mesh="RL_hip_yaw" contype="0" conaffinity="0" group="1"/>
+        <body name="RL_hip_roll" pos="0 -0.054 -0.1073">
+          <inertial pos="0.028723 0.018625 1.5e-05" mass="0.072409"
+            fullinertia="0.000148 5.7e-05 0.000112 -1.6e-05 0 0"/>
+          <joint name="RL-joint2" type="hinge" axis="1 0 0" range="-0.698 0.275" actuatorfrcrange="-60 60"/>
+          <geom type="mesh" mesh="RL_hip_roll" contype="0" conaffinity="0" group="1"/>
+          <body name="RL_hip_pitch" pos="0.0165 -0.028 0">
+            <inertial pos="-0.040715 -0.019181 -0.04067" mass="1.4071"
+              fullinertia="0.003407 0.006531 0.00343 6e-06 -0.002303 4e-06"/>
+            <joint name="RL-joint3" type="hinge" axis="0 1 0" range="-0.61 1.483" actuatorfrcrange="-20 20"/>
+            <geom type="mesh" mesh="RL_hip_pitch" contype="1" conaffinity="1"/>
+            <geom type="mesh" mesh="RL_hip_pitch" contype="0" conaffinity="0" group="1"/>
+            <body name="RL_knee" pos="-0.081317 0.0003 -0.081317">
+              <inertial pos="0.048081 -0.002331 -0.13228" mass="0.76749"
+                fullinertia="0.001333 0.001852 0.000662 2.6e-05 0.000282 -7e-05"/>
+              <joint name="RL-joint4" type="hinge" axis="0 1 0" range="-1.117 1.047" actuatorfrcrange="-20 20"/>
+              <geom type="mesh" mesh="RL_knee" contype="1" conaffinity="1"/>
+              <geom type="mesh" mesh="RL_knee" contype="0" conaffinity="0" group="1"/>
+              <body name="RL_ankle" pos="0.053013 -0.0228 -0.14565">
+                <inertial pos="0.013735 0.006344 -0.045775" mass="0.2038"
+                  fullinertia="0.000225 0.000653 0.000505 -1.1e-05 0 4e-05"/>
+                <joint name="RL-joint5" type="hinge" axis="0 1 0" range="-1.396 1.221" actuatorfrcrange="-20 20"/>
+                <geom type="mesh" mesh="RL_ankle" contype="1" conaffinity="1"/>
+                <geom type="mesh" mesh="RL_ankle" contype="0" conaffinity="0" group="1"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
