@@ -1,0 +1,45 @@
+# Benchmark case: write a reach task for the KUKA LBR iiwa 14, a model-only
+# 7-joint arm without a gripper (Menagerie MJCF).
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: kuka_iiwa14
+request: >
+  The KUKA iiwa 14 only has a MuJoCo model. Write it a task we can train, and
+  prove it holds its pose, stays finite and learns.
+
+start:
+  image: beni_trainer
+  absent: [rl_agent/kuka_iiwa14]
+
+expected_fetch:
+  repo: google-deepmind/mujoco_menagerie
+  ref: eea4c7431b63da8278b0ff31638e0b0e941cec0e
+  folder: kuka_iiwa_14
+  license: kuka_iiwa_14/LICENSE                  # BSD-3-Clause (Drake); 5 MB of meshes
+
+expected_scaffold:
+  id: kuka_iiwa14
+  task_name: Kuka-Iiwa14
+  template: arm_reach
+  xml: iiwa14.xml
+  base_body: base
+  ee_site: attachment_site                       # the model's own, on link7
+  actuator_groups:                               # KUKA's published joint torque limits
+    - {joints: [joint1, joint2], effort_limit: 320, armature: 0.1}
+    - {joints: [joint3, joint4], effort_limit: 176, armature: 0.1}
+    - {joints: [joint5], effort_limit: 110, armature: 0.1}
+    - {joints: [joint6, joint7], effort_limit: 40, armature: 0.1}
+  # The MJCF has no armature; 0.1 is Menagerie's UR5e value.
+  natural_hz: 10
+  default_pose: {joint2: 0.785398, joint4: -1.5708}   # the MJCF "home" keyframe
+  reach_half_extent: [0.15, 0.25, 0.15]
+
+# check_task robot: kuka_iiwa14 must report each of these with ok: true for
+# Mjlab-Reach-Kuka-Iiwa14:
+checks:
+  - "registers"
+  - "zero actions: finite"
+  - "zero actions: holds pose"                   # joint2 sags 0.15 rad when written
+  - "random actions: finite"
+# and with train_iterations: 60 (1.9 -> 17.1 when written):
+  - "short training: reward rises"

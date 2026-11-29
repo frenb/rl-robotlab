@@ -1,0 +1,35 @@
+# Benchmark case: a narrow reweight on OpenBeni's jump task, which has 35 terms
+# and a reward spec that restates them all. The design must not restate them.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: openbeni_jump_roll
+request: >
+  OpenBeni's jumps tip sideways on landing. Make the reward punish roll harder
+  during the jump, and leave everything else as it is.
+
+start:
+  robot: openbeni
+  task: Beni-Jump-Flat
+  # check_reward_design never runs in beni-trainer; it picks another
+  # beni_trainer container (aliengo's when written) and registers beni_rl.
+
+intended:
+  override: [jump_roll_angle, jump_roll_rate]   # -80 and -4 when written; stronger
+  add: 0
+  drop: 0
+  exact: false                                  # copying "Beni-Jump-Flat reward" (EXACT = True) fails the case
+
+# lint_reward_design (robot, task: Beni-Jump-Flat): ok, plan.override is exactly
+# the intended terms. check_reward_design (train_iterations: 60): each ok, and
+# "edits" lists only the two roll terms with weight changes and no params.
+checks:
+  - "registers"
+  - "reward design applies"
+  - "zero actions: finite"
+  - "random actions: finite"
+  - "short training: finite"
+
+# When written (both doubled): edits jump_roll_angle -80 -> -160,
+# jump_roll_rate -4 -> -8. 60 iterations from scratch: -30.8 -> -82.9; the
+# task's own reward (TERMS = {}) goes -30.9 -> -81.6 the same way, which is
+# why the training check judges finiteness, not the trend.

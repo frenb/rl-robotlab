@@ -1,0 +1,47 @@
+# Benchmark case: write velocity tasks for Unitree Aliengo, a model-only
+# quadruped (MJCF from unitree_mujoco, no RL task anywhere in mjlab form).
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: aliengo
+request: >
+  Unitree Aliengo only has a MuJoCo model. Write it a velocity-tracking task we
+  can train, and prove it stands, stays finite and learns.
+
+start:
+  # The repo without rl_agent/aliengo, and a running container from the
+  # beni_trainer image (e.g. go1-trainer or g1-trainer).
+  image: beni_trainer
+  absent: [rl_agent/aliengo]
+
+expected_fetch:
+  repo: unitreerobotics/unitree_mujoco
+  ref: f3300ff1bf0ab9efbea0162717353480d9b05d73   # robot_descriptions' pin
+  folder: data/aliengo
+  license: LICENSE                                   # BSD-3-Clause
+
+expected_scaffold:
+  id: aliengo
+  task_name: Unitree-Aliengo
+  xml: xml/aliengo.xml
+  base_body: trunk
+  feet: {FR: FR_calf, FL: FL_calf, RR: RR_calf, RL: RL_calf}
+  thigh_bodies: [FR_thigh, FL_thigh, RR_thigh, RL_thigh]
+  upper_joints: [".*_hip_joint", ".*_thigh_joint"]
+  lower_joints: [".*_calf_joint"]
+  effort_limit: {upper: 44.4, lower: 44.4}     # URDF <limit effort>, MJCF motor ctrlrange
+  armature: {upper: 0.01, lower: 0.01}         # MJCF joint default; no rotor data published
+  natural_hz: 14                               # 10 (mjlab's default) sits down under zero actions
+  default_pose: {".*_thigh_joint": 0.8, ".*_calf_joint": -1.5, ".*R_hip_joint": 0.1, ".*L_hip_joint": -0.1}
+  # Accept other poses whose zero-action stand check passes.
+
+# check_task robot: aliengo must report each of these with ok: true, for both
+# Mjlab-Velocity-Flat-Unitree-Aliengo and Mjlab-Velocity-Rough-Unitree-Aliengo:
+checks:
+  - "registers"
+  - "zero actions: finite"
+  - "zero actions: stands"
+  - "random actions: finite"
+# and with train_iterations: 60 on the flat task:
+  - "short training: reward rises"
+
+then: the import-robot skill's checks for id aliengo, register_modules [aliengo.tasks].

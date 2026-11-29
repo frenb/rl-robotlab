@@ -1,0 +1,60 @@
+# {{display_name}} overlay: adds the {{service}} service, which runs the {{id}}
+# job worker (rl_agent/{{id}}/worker.py) and claims robot="{{id}}" jobs from
+# the shared queue. Written by the import-robot skill. Opt-in:
+#
+#   docker compose -f docker-compose.yml -f compose/scale.yml -f compose/{{id}}.yml up -d {{service}}
+#
+# Checkpoints land in ../saved_models/{{id}}/rsl_rl/<experiment>/<run>/ and
+# per-job logs in ../saved_models/{{id}}/jobs/.
+
+services:
+  {{service}}:
+    image: ${IMAGE_PREFIX:-}{{image}}:latest
+{{build_block}}    restart: unless-stopped
+    command: python -u /python_ws/src/{{id}}/worker.py
+    working_dir: {{workdir}}
+    stop_grace_period: 60s
+    environment:
+      - ROBOT_TYPE={{id}}
+      - DATABASE_NAME=robotaxi
+      - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
+      - MJLAB_REGISTER={{register_csv}}
+      - WANDB_MODE=disabled
+      - GALLIUM_DRIVER=d3d12
+      - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+      - type: bind
+        source: ../saved_models/{{id}}
+        target: {{workdir}}/logs
+      - type: bind
+        source: ./rl_agent
+        target: /python_ws/src
+      - type: bind
+        source: ./robots
+        target: /robots
+        read_only: true
+      - type: volume
+        source: tmpdata
+        target: /shared_tmp
+      - type: volume
+        source: {{id}}_warp_cache
+        target: /root/.cache/warp
+    shm_size: 8gb
+
+volumes:
+  {{id}}_warp_cache:

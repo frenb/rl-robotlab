@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import path from 'node:path';
 import { get, list, post, BASE_URL } from '../api.js';
-import { defineTool, confirmArg, requireConfirm, objectIdTime, resolveRow, compact, truncate, robotArg, robotOf, isDuck, isMjlab } from '../util.js';
+import { defineTool, confirmArg, requireConfirm, objectIdTime, resolveRow, compact, truncate, robotArg, robotOf, isDuck, isMjlab, currentRobotMeta } from '../util.js';
 import { buildJob, insertJob, pickLists, ALL_JOB_TYPES, MODEL_TYPES, JOB_STATUSES, COURSES } from '../jobPayload.js';
 import { planJob, loadPlanData, DEFAULTABLE } from '../jobDecisions.js';
 import { REPO_ROOT } from '../docker.js';
@@ -22,17 +22,20 @@ const DUCK_ROW_KEYS = [
 const DUCK_EVAL_KEYS = ['episodes', 'falls', 'fall_rate', 'mean_return', 'mean_episode_length', 'num_envs', 'steps'];
 
 // Trainer paths of training videos (rl_agent/media.py) and where they are on
-// this host; the dashboard's /media route serves the same two roots.
+// this host: each manifest's media_prefix maps to saved_models/<subdir>, as
+// the dashboard's /media route serves them.
 const SAVED_MODELS_HOST = path.join(REPO_ROOT, '..', 'saved_models');
-const MEDIA_ROOTS = [
-  ['/microduck_rl/logs/', path.join(SAVED_MODELS_HOST, 'microduck')],
-  ['/openbeni_rl/logs/', path.join(SAVED_MODELS_HOST, 'openbeni')],
-  ['/saved_models/', SAVED_MODELS_HOST],
-];
+
+function mediaRoots() {
+  const roots = Object.values(currentRobotMeta())
+    .filter((r) => r.media_prefix && r.saved_models_subdir && r.media_prefix !== '/saved_models/')
+    .map((r) => [r.media_prefix, path.join(SAVED_MODELS_HOST, r.saved_models_subdir)]);
+  return [...roots, ['/saved_models/', SAVED_MODELS_HOST]];
+}
 
 /** A trainer media path as a dashboard URL and the file on this host. */
 function mediaFile(p) {
-  const root = typeof p === 'string' && MEDIA_ROOTS.find(([prefix]) => p.startsWith(prefix));
+  const root = typeof p === 'string' && mediaRoots().find(([prefix]) => p.startsWith(prefix));
   if (!root) return null;
   return {
     url: `${BASE_URL}/media?path=${encodeURIComponent(p)}`,

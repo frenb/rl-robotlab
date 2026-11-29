@@ -1,0 +1,415 @@
+# Robots with public MuJoCo code, ranked by how close each is to importing
+# with this skill (mjlab tasks + rsl_rl PPO). Compiled 2026-11-23 from MuJoCo
+# Menagerie, robot_descriptions.py (MJCF entries), mjlab (asset_zoo, tasks and
+# its Research page), MuJoCo Playground (current and rss2025), LocoMuJoCo and
+# HumanoidBench, plus each listed project's README and pyproject.toml.
+#
+# tier, from least to most work:
+#   in_lab        already imported here (robots/<id>/robot.yaml).
+#   ready         its tasks already register in one of our trainer images;
+#                 scaffold_robot with image: and go.
+#   package       an mjlab project trains it. entry_point: true means the
+#                 package registers its tasks through mjlab's `mjlab.tasks`
+#                 entry point, so installing it into an image is enough;
+#                 false means a fork or its own train scripts, which needs the
+#                 task configs lifted into a package first.
+#   other_mujoco  RL tasks exist, but in another MuJoCo framework (Playground,
+#                 LocoMuJoCo, HumanoidBench); port the env config to mjlab.
+#   model_only    an MJCF model and nothing to train; write the tasks with the
+#                 author-task skill (quadrupeds today: its quadruped_velocity template).
+#
+# Our images: beni_trainer has mjlab 1.6.0, duck_trainer mjlab 1.3.0. A
+# package's mjlab pin decides which image it can go in, or whether it needs
+# its own (`fits:` on each project).
+#
+# license is the code's SPDX id from GitHub; "none" means the repo has no
+# license file, so its code can't be reused without asking the authors.
+# Model licenses are per robot (Menagerie's LICENSE in each model folder).
+
+images:
+  beni_trainer: {mjlab: "1.6.0"}
+  duck_trainer: {mjlab: "1.3.0"}
+
+sources:
+  menagerie: https://github.com/google-deepmind/mujoco_menagerie
+  robot_descriptions: https://github.com/robot-descriptions/robot_descriptions.py
+  mjlab: https://github.com/mujocolab/mjlab
+  mjlab_research: https://mujocolab.github.io/mjlab/main/source/research.html
+  playground: https://github.com/google-deepmind/mujoco_playground
+  playground_rss2025: https://github.com/google-deepmind/mujoco_playground/tree/main/rss2025
+  loco_mujoco: https://github.com/robfiras/loco-mujoco
+  humanoid_bench: https://github.com/carlosferrazza/humanoid-bench
+
+# mjlab projects (the Research page's project list and the papers with code).
+projects:
+  mjlab:
+    repo: mujocolab/mjlab
+    license: Apache-2.0
+    entry_point: true
+    fits: beni_trainer
+    robots: [unitree_g1, unitree_go1, i2rt_yam, cartpole]
+    tasks: Mjlab-Velocity-{Flat,Rough}-Unitree-{G1,Go1}, Mjlab-Tracking-Flat-Unitree-G1, Mjlab-Lift-Cube-Yam(-Depth,-Rgb), Mjlab-Multi-Cube-Seg-Yam, Mjlab-Cartpole-{Balance,Swingup}
+    notes: mjlab main also ships a Sharpa Wave hand asset, not in 1.6.0.
+  unitree_rl_mjlab:
+    repo: unitreerobotics/unitree_rl_mjlab
+    license: Apache-2.0
+    entry_point: false
+    fits: own image (fork-style repo, no pyproject at the root)
+    robots: [unitree_go2, unitree_a2, unitree_as2, unitree_g1, unitree_r1, unitree_h1_2, unitree_h2]
+    notes: Unitree's official mjlab environments, with sim-to-real deployment.
+  pal_mjlab:
+    repo: pal-robotics/pal_mjlab
+    license: Apache-2.0
+    entry_point: true
+    fits: beni_trainer
+    robots: [pal_kangaroo, pal_talos]
+    tasks: Mjlab-Velocity-Flat-Pal-Kangaroo
+  mjlab_upkie:
+    repo: MarcDcls/mjlab_upkie
+    license: Apache-2.0
+    entry_point: true
+    fits: duck_trainer
+    robots: [upkie]
+  so101_mjlab:
+    repo: vssinghh/so101-mjlab
+    license: Apache-2.0
+    entry_point: true
+    fits: beni_trainer
+    robots: [so101]
+    notes: Cube lifting, sim to real.
+  wuji_mjlab:
+    repo: wuji-technology/wuji-mjlab
+    license: Apache-2.0
+    entry_point: true
+    fits: unpinned; check against 1.6.0
+    robots: [wuji_hand]
+    notes: In-hand cube reorientation, sim to real.
+  jumper:
+    repo: KingKongRobotics/jumper
+    license: Apache-2.0
+    entry_point: true
+    fits: unpinned; check against 1.6.0
+    robots: [jumper]
+  microduck_rl:
+    repo: pollen-robotics/microduck_rl
+    license: Apache-2.0
+    entry_point: true
+    fits: duck_trainer
+    robots: [microduck]
+  wbc_mjlab:
+    repo: wbc-mjlab/wbc-mjlab
+    license: Apache-2.0
+    entry_point: true
+    fits: needs mjlab ~=1.6.1 (beni_trainer has 1.6.0)
+    robots: [unitree_g1]
+    tasks: Wbc-G1, Wbc-G1-Zest, Wbc-G1-SGS, ...
+    notes: Whole-body control; adds humanoids from MJCF/URDF without code.
+  mjlab_homierl:
+    repo: Nagi-ovo/mjlab-homierl
+    license: Apache-2.0
+    entry_point: true
+    fits: needs mjlab >=1.5,<1.6 (neither image)
+    robots: [unitree_g1, unitree_h1]
+    tasks: Mjlab-Homie-Unitree-G1, ...
+  instinct_mj:
+    repo: project-instinct/InstinctMJ
+    license: NOASSERTION
+    entry_point: false
+    fits: beni_trainer (mjlab 1.6.0), own train scripts
+    robots: [unitree_g1]
+    tasks: Instinct-Locomotion-Flat-G1-v0, shadowing, perceptive, parkour
+  twist2_mjlab:
+    repo: lzyang2000/twist2_mjlab
+    license: none
+    entry_point: true
+    fits: unpinned
+    robots: [unitree_g1]
+  humanoid_skateboarding:
+    repo: TeleHuman/humanoid_skateboarding
+    license: none
+    entry_point: true
+    fits: unpinned
+    robots: [unitree_g1]
+  handoff:
+    repo: lzyang2000/HANDOFF
+    license: none
+    entry_point: true
+    fits: unpinned
+    robots: [unitree_g1]
+  forgetmimic:
+    repo: Zili1000/ForgetMimic
+    license: none
+    entry_point: true
+    fits: beni_trainer (mjlab >=1.5)
+    robots: [unitree_g1]
+  predictive_style_matching:
+    repo: simeon-ned/predictive-style-matching
+    license: none
+    entry_point: true
+    fits: needs mjlab 1.4.0
+    robots: [unitree_g1]
+  yahmp:
+    repo: hucebot/yahmp
+    license: Apache-2.0
+    entry_point: true
+    fits: needs mjlab 1.2.0
+    robots: [unitree_g1]
+  vibe:
+    repo: lok-i/vibe
+    license: BSD-3-Clause
+    entry_point: true
+    fits: needs mjlab 1.4.0
+    robots: []
+    notes: Perceptive humanoid whole-body control; README doesn't name the robot.
+  mpc_rl:
+    repo: junhengl/mpc-rl
+    license: MIT
+    entry_point: true
+    fits: needs mjlab 1.2.0
+    robots: []
+    notes: MPC-guided humanoid loco-manipulation; README doesn't name the robot.
+  asimov_mjlab:
+    repo: menloresearch/asimov-mjlab
+    license: Apache-2.0
+    entry_point: false
+    fits: own image (fork of mjlab)
+    robots: [asimov]
+  in_hand_rotation_mjlab:
+    repo: Msornerrrr/in-hand-rotation-mjlab
+    license: Apache-2.0
+    entry_point: false
+    fits: unpinned
+    robots: [leap_hand]
+    notes: Cube yaw, SO(3) reorientation and fingertip rotation, sim to real.
+  mjlab_myosuite:
+    repo: MyoHub/mjlab_myosuite
+    license: Apache-2.0
+    entry_point: false
+    fits: mjlab from git main; own train scripts
+    robots: [myosuite]
+  dexbiolab:
+    repo: CumulusAlpha/DexBioLab
+    license: none
+    entry_point: false
+    fits: mjlab >=1.2
+    robots: [xhand]
+    notes: Lab-task benchmark (e.g. XHand-Tube-Insert) with scripted demos and LeRobot datasets.
+  spiderbot:
+    repo: ERC-BPGC/SpiderBot
+    license: Apache-2.0
+    entry_point: false
+    fits: own image (mjlab fork layout)
+    robots: [spiderbot]
+  supermimic:
+    repo: HybridRobotics/supermimic
+    license: Apache-2.0
+    entry_point: false
+    fits: unpinned
+    robots: [unitree_g1]
+  adapt_tennis:
+    repo: noitom-robotics/AdaPT
+    license: Apache-2.0
+    entry_point: false
+    fits: own image (mjlab fork layout)
+    robots: [unitree_g1]
+    tasks: Mjlab-ServeTracking-Flat-Unitree-G1-...
+  teleopit:
+    repo: BotRunner64/Teleopit
+    license: Apache-2.0
+    entry_point: false
+    fits: needs mjlab 1.4.0
+    robots: [unitree_g1]
+  perceptive_cbf_rl:
+    repo: lzyang2000/perceptive_cbf_rl
+    license: MIT
+    entry_point: false
+    fits: unpinned
+    robots: [unitree_g1]
+    notes: Dodgeball with a head depth camera, sim to real.
+  lp_navoa:
+    repo: shenqiqishi/LP-NavOA-code
+    license: Apache-2.0
+    entry_point: false
+    fits: own image (mjlab fork layout)
+    robots: [unitree_g1]
+  adapt_locomotion:
+    repo: blyu413/ADAPT
+    license: none
+    entry_point: false
+    fits: needs mjlab 1.2.0
+    robots: [unitree_g1]
+  tasknpoint:
+    repo: wernerb43/tasknpoint
+    license: NOASSERTION
+    entry_point: false
+    fits: unknown
+    robots: [unitree_g1]
+  looper_muscle:
+    repo: LooperMuscle/Code
+    license: Apache-2.0
+    entry_point: false
+    fits: deployment stack only; training code not released
+    robots: [unitree_g1]
+
+robots:
+  # Humanoids
+  - {id: unitree_g1, name: Unitree G1, maker: Unitree, morphology: humanoid, dof: 29, tier: in_lab,
+     models: [menagerie/unitree_g1, robot_descriptions/g1_mj_description],
+     projects: [mjlab, unitree_rl_mjlab, wbc_mjlab, mjlab_homierl, instinct_mj, twist2_mjlab, humanoid_skateboarding, handoff, forgetmimic, predictive_style_matching, yahmp, supermimic, adapt_tennis, teleopit, perceptive_cbf_rl, lp_navoa, adapt_locomotion, tasknpoint, looper_muscle],
+     other: [playground (whole-body tracking), playground_rss2025, loco_mujoco, humanoid_bench]}
+  - {id: openbeni, name: OpenBeni, morphology: wheel_legged, tier: in_lab}
+  - {id: unitree_h1, name: Unitree H1, maker: Unitree, morphology: humanoid, dof: 19, tier: package,
+     models: [menagerie/unitree_h1, robot_descriptions/h1_mj_description],
+     projects: [mjlab_homierl], other: [playground_rss2025, loco_mujoco, humanoid_bench]}
+  - {id: unitree_h1_2, name: Unitree H1_2, maker: Unitree, morphology: humanoid, tier: package,
+     models: [robot_descriptions/h1_2_mj_description], projects: [unitree_rl_mjlab], other: [loco_mujoco]}
+  - {id: unitree_h2, name: Unitree H2, maker: Unitree, morphology: humanoid, tier: package, projects: [unitree_rl_mjlab]}
+  - {id: unitree_r1, name: Unitree R1, maker: Unitree, morphology: humanoid, tier: package, projects: [unitree_rl_mjlab]}
+  - {id: pal_kangaroo, name: PAL Kangaroo, maker: PAL Robotics, morphology: humanoid, tier: package, projects: [pal_mjlab]}
+  - {id: pal_talos, name: PAL TALOS, maker: PAL Robotics, morphology: humanoid, dof: 44, tier: package,
+     models: [menagerie/pal_talos, robot_descriptions/talos_mj_description], projects: [pal_mjlab], other: [loco_mujoco],
+     notes: pal_mjlab's README mentions TALOS; its listed task is Kangaroo's. Check which TALOS tasks register.}
+  - {id: asimov, name: Asimov, maker: Menlo Research, morphology: biped, tier: package, projects: [asimov_mjlab]}
+  - {id: booster_t1, name: Booster T1, maker: Booster Robotics, morphology: humanoid, dof: 23, tier: other_mujoco,
+     models: [menagerie/booster_t1, robot_descriptions/booster_t1_mj_description], other: [playground_rss2025, loco_mujoco]}
+  - {id: robotis_op3, name: Robotis OP3, maker: ROBOTIS, morphology: humanoid, dof: 20, tier: other_mujoco,
+     models: [menagerie/robotis_op3, robot_descriptions/op3_mj_description], other: [playground_rss2025]}
+  - {id: apptronik_apollo, name: Apptronik Apollo, maker: Apptronik, morphology: humanoid, dof: 32, tier: other_mujoco,
+     models: [menagerie/apptronik_apollo, robot_descriptions/apollo_mj_description], other: [playground_rss2025, loco_mujoco]}
+  - {id: berkeley_humanoid, name: Berkeley Humanoid, maker: UC Berkeley, morphology: humanoid, dof: 12, tier: other_mujoco,
+     models: [menagerie/berkeley_humanoid], other: [playground_rss2025]}
+  - {id: toddlerbot_2xc, name: ToddlerBot 2XC, maker: Stanford, morphology: humanoid, dof: 44, tier: other_mujoco,
+     models: [menagerie/toddlerbot_2xc], other: [loco_mujoco]}
+  - {id: toddlerbot_2xm, name: ToddlerBot 2XM, maker: Stanford, morphology: humanoid, dof: 44, tier: other_mujoco,
+     models: [menagerie/toddlerbot_2xm], other: [loco_mujoco]}
+  - {id: fourier_gr1t2, name: Fourier GR1T2, maker: Fourier, morphology: humanoid, tier: other_mujoco, other: [loco_mujoco]}
+  - {id: atlas, name: Boston Dynamics Atlas, maker: Boston Dynamics, morphology: humanoid, tier: other_mujoco, other: [loco_mujoco]}
+  - {id: agility_digit, name: Agility Digit, maker: Agility Robotics, morphology: humanoid, tier: other_mujoco, other: [humanoid_bench]}
+  - {id: pnd_adam_pro, name: PNDbotics Adam Pro, maker: PNDbotics, morphology: humanoid, tier: other_mujoco,
+     other: ["zhutengjie/CLOT (humanoidverse, retargeted motions)"]}
+  - {id: pnd_adam_lite, name: PNDbotics Adam Lite, maker: PNDbotics, morphology: humanoid, dof: 25, tier: model_only,
+     models: [menagerie/pndbotics_adam_lite, robot_descriptions/adam_lite_mj_description]}
+  - {id: fourier_n1, name: Fourier N1, maker: Fourier, morphology: humanoid, dof: 23, tier: model_only,
+     models: [menagerie/fourier_n1, robot_descriptions/n1_mj_description]}
+  - {id: bxi_elf2, name: BXI Elf2, maker: BXI Robotics, morphology: humanoid, tier: model_only, models: [robot_descriptions/elf2_mj_description]}
+  - {id: jvrc1, name: JVRC-1, maker: AIST, morphology: humanoid, tier: model_only, models: [robot_descriptions/jvrc_mj_description]}
+  - {id: limx_luna, name: LimX Luna, maker: LimX Dynamics, morphology: humanoid, tier: model_only, models: [robot_descriptions/luna_mj_description]}
+  - {id: limx_oli, name: LimX Oli, maker: LimX Dynamics, morphology: humanoid, tier: model_only, models: [robot_descriptions/oli_mj_description]}
+  - {id: limx_tron2, name: LimX TRON2, maker: LimX Dynamics, morphology: humanoid, tier: model_only,
+     models: ["robot_descriptions/tron2_{dach,sf,sfyg,wf,wfyg}_tron2a_mj_description"], notes: Five foot/arm variants; WF ones are wheel-footed.}
+  - {id: rhoban_microban, name: Microban, maker: Rhoban, morphology: humanoid, dof: 19, tier: model_only,
+     models: [robot_descriptions/microban_mj_description], notes: GPL-3.0 model.}
+  - {id: mujoco_humanoid, name: MuJoCo Humanoid, maker: Google DeepMind, morphology: humanoid, dof: 27, tier: model_only,
+     models: [robot_descriptions/mujoco_humanoid_mj_description], notes: The classic dm_control / Gymnasium humanoid; not a real robot.}
+
+  # Bipeds and wheeled bipeds
+  - {id: microduck, name: MicroDuck, maker: Pollen Robotics, morphology: biped, tier: in_lab, projects: [microduck_rl]}
+  - {id: upkie, name: Upkie, maker: Upkie (open source), morphology: wheeled_biped, tier: package, projects: [mjlab_upkie]}
+  - {id: agility_cassie, name: Agility Cassie, maker: Agility Robotics, morphology: biped, dof: 28, tier: model_only,
+     models: [menagerie/agility_cassie, robot_descriptions/cassie_mj_description]}
+  - {id: limx_tron1, name: LimX TRON1, maker: LimX Dynamics, morphology: biped, tier: model_only,
+     models: ["robot_descriptions/tron1_{pf,sf,wf}_tron1{a,b}_mj_description"], notes: "Point-foot, sole-foot and wheel-foot variants."}
+
+  # Quadrupeds and other legged robots
+  - {id: go1, name: Unitree Go1, maker: Unitree, morphology: quadruped, dof: 12, tier: in_lab,
+     models: [menagerie/unitree_go1], projects: [mjlab], other: [playground_rss2025]}
+  - {id: unitree_go2, name: Unitree Go2, maker: Unitree, morphology: quadruped, dof: 12, tier: package,
+     models: [menagerie/unitree_go2, robot_descriptions/go2_mj_description], projects: [unitree_rl_mjlab], other: [loco_mujoco]}
+  - {id: unitree_a2, name: Unitree A2, maker: Unitree, morphology: quadruped, tier: package, projects: [unitree_rl_mjlab]}
+  - {id: unitree_as2, name: Unitree As2, maker: Unitree, morphology: quadruped, tier: package, projects: [unitree_rl_mjlab]}
+  - {id: unitree_a1, name: Unitree A1, maker: Unitree, morphology: quadruped, dof: 12, tier: other_mujoco,
+     models: [menagerie/unitree_a1, robot_descriptions/a1_mj_description], other: [loco_mujoco]}
+  - {id: aliengo, name: Unitree Aliengo, maker: Unitree, morphology: quadruped, dof: 12, tier: in_lab,
+     models: [robot_descriptions/aliengo_mj_description],
+     notes: "Was model_only; tasks written by the author-task skill (rl_agent/aliengo/tasks)."}
+  - {id: anymal_c, name: ANYmal C, maker: ANYbotics, morphology: quadruped, dof: 12, tier: other_mujoco,
+     models: [menagerie/anybotics_anymal_c], other: [loco_mujoco]}
+  - {id: anymal_b, name: ANYmal B, maker: ANYbotics, morphology: quadruped, dof: 12, tier: model_only, models: [menagerie/anybotics_anymal_b]}
+  - {id: boston_dynamics_spot, name: Boston Dynamics Spot, maker: Boston Dynamics, morphology: quadruped, dof: 19, tier: other_mujoco,
+     models: [menagerie/boston_dynamics_spot], other: [playground_rss2025, loco_mujoco], notes: 19 DoF with the arm.}
+  - {id: barkour_vb, name: Google Barkour vB, maker: Google DeepMind, morphology: quadruped, dof: 12, tier: other_mujoco,
+     models: [menagerie/google_barkour_vb], other: [playground_rss2025]}
+  - {id: barkour_v0, name: Google Barkour v0, maker: Google DeepMind, morphology: quadruped, dof: 12, tier: other_mujoco,
+     models: [menagerie/google_barkour_v0], other: [playground_rss2025]}
+  - {id: jumper, name: Jumper, maker: KingKong Robotics, morphology: crab, dof: 22, tier: package, projects: [jumper]}
+  - {id: spiderbot, name: SpiderBot, maker: ERC BITS Goa, morphology: hexapod, tier: package, projects: [spiderbot]}
+
+  # Arms
+  - {id: i2rt_yam, name: YAM, maker: I2RT Robotics, morphology: arm, dof: 8, tier: ready,
+     models: [menagerie/i2rt_yam, robot_descriptions/yam_mj_description], projects: [mjlab], other: [playground],
+     notes: "Lift-Cube tasks register in beni_trainer. The import templates assume legged velocity tasks, so expect template fixes."}
+  - {id: so101, name: SO-ARM101, maker: The Robot Studio, morphology: arm, dof: 6, tier: package,
+     models: [menagerie/robotstudio_so101, robot_descriptions/so_arm101_mj_description], projects: [so101_mjlab],
+     other: ["playground (pick cube, teleop, sysid, sim2real)"]}
+  - {id: trossen_wxai, name: Trossen WXAI, maker: Trossen Robotics, morphology: arm, dof: 8, tier: other_mujoco,
+     models: [menagerie/trossen_wxai], other: [playground]}
+  - {id: franka_panda, name: Franka Emika Panda, maker: Franka Robotics, morphology: arm, dof: 9, tier: other_mujoco,
+     models: [menagerie/franka_emika_panda, robot_descriptions/panda_mj_description], other: [playground_rss2025 (incl. with Robotiq gripper)]}
+  - {id: aloha, name: ALOHA 2, maker: Trossen Robotics, morphology: dual_arm, dof: 16, tier: other_mujoco,
+     models: [menagerie/aloha, robot_descriptions/aloha_mj_description], other: [playground_rss2025]}
+  - {id: i2rt_yam_variants, name: Big YAM / YAM Pro / YAM Ultra v1-v2, maker: I2RT Robotics, morphology: arm, tier: model_only,
+     models: ["robot_descriptions/{big_yam,yam_pro,yam_ultra_v1,yam_ultra_v2}_mj_description"]}
+  - {id: so_arm100, name: SO-ARM100, maker: The Robot Studio, morphology: arm, dof: 6, tier: model_only, models: [menagerie/trs_so_arm100]}
+  - {id: franka_fr3, name: Franka FR3 (and FR3 v2), maker: Franka Robotics, morphology: arm, dof: 7, tier: model_only, models: [menagerie/franka_fr3, menagerie/franka_fr3_v2]}
+  - {id: franka_fr3_duo, name: Franka FR3 Duo, maker: Franka Robotics, morphology: dual_arm, dof: 14, tier: model_only, models: [menagerie/franka_fr3_duo]}
+  - {id: openarm, name: OpenArm v1 / v2, maker: Enactic, morphology: dual_arm, dof: 16, tier: model_only, models: ["robot_descriptions/openarm_v{1,2}_mj_description"]}
+  - {id: ur5e, name: Universal Robots UR5e, maker: Universal Robots, morphology: arm, dof: 6, tier: model_only, models: [menagerie/universal_robots_ur5e]}
+  - {id: ur10e, name: Universal Robots UR10e, maker: Universal Robots, morphology: arm, dof: 6, tier: model_only, models: [menagerie/universal_robots_ur10e]}
+  - {id: kuka_iiwa_14, name: KUKA LBR iiwa 14, maker: KUKA, morphology: arm, dof: 7, tier: model_only, models: [menagerie/kuka_iiwa_14]}
+  - {id: kinova_gen3, name: Kinova Gen3, maker: Kinova, morphology: arm, dof: 7, tier: model_only, models: [menagerie/kinova_gen3]}
+  - {id: sawyer, name: Rethink Sawyer, maker: Rethink Robotics, morphology: arm, dof: 7, tier: model_only, models: [menagerie/rethink_robotics_sawyer]}
+  - {id: xarm7, name: UFACTORY xArm7, maker: UFACTORY, morphology: arm, dof: 13, tier: model_only, models: [menagerie/ufactory_xarm7]}
+  - {id: lite6, name: UFACTORY Lite 6, maker: UFACTORY, morphology: arm, dof: 6, tier: model_only, models: [menagerie/ufactory_lite6]}
+  - {id: unitree_z1, name: Unitree Z1, maker: Unitree, morphology: arm, dof: 6, tier: model_only, models: [menagerie/unitree_z1]}
+  - {id: vx300s, name: ViperX 300 6DOF, maker: Trossen Robotics, morphology: arm, dof: 8, tier: model_only, models: [menagerie/trossen_vx300s]}
+  - {id: wx250s, name: WidowX 250 6DOF, maker: Trossen Robotics, morphology: arm, dof: 8, tier: model_only, models: [menagerie/trossen_wx250s]}
+  - {id: piper, name: AgileX PiPER, maker: AgileX, morphology: arm, dof: 8, tier: model_only, models: [menagerie/agilex_piper]}
+  - {id: rizon4, name: Flexiv Rizon4 (and 4S), maker: Flexiv, morphology: arm, dof: 7, tier: model_only, models: [menagerie/flexiv_rizon4, menagerie/flexiv_rizon4s]}
+  - {id: arx_l5, name: ARX L5, maker: ARX, morphology: arm, dof: 8, tier: model_only, models: [menagerie/arx_l5]}
+  - {id: omy_3m, name: ROBOTIS OMY-3M, maker: ROBOTIS, morphology: arm, dof: 6, tier: model_only, models: [menagerie/robotis_omy_3m]}
+  - {id: fanuc_crx5ia, name: FANUC CRX-5iA, maker: FANUC, morphology: arm, dof: 6, tier: model_only, models: [menagerie/fanuc_crx5ia]}
+  - {id: low_cost_robot_arm, name: Low-Cost Robot Arm, maker: Alexander Koch, morphology: arm, dof: 6, tier: model_only, models: [menagerie/low_cost_robot_arm]}
+  - {id: rebot_devarm, name: Seeed reBot DevArm, maker: Seeed Studio, morphology: arm, dof: 8, tier: model_only, models: [menagerie/seeed_rebot_devarm]}
+  - {id: dynamixel_2r, name: Dynamixel 2R, maker: ROBOTIS (Dynamixel), morphology: arm, dof: 2, tier: model_only, models: [menagerie/dynamixel_2r]}
+
+  # Hands and grippers
+  - {id: leap_hand, name: LEAP Hand, maker: Carnegie Mellon University, morphology: hand, dof: 16, tier: package,
+     models: [menagerie/leap_hand], projects: [in_hand_rotation_mjlab], other: [playground_rss2025]}
+  - {id: wuji_hand, name: Wuji Hand, maker: Wuji Technology, morphology: hand, tier: package, projects: [wuji_mjlab]}
+  - {id: xhand, name: XHand, morphology: hand, tier: package, projects: [dexbiolab]}
+  - {id: aero_hand_open, name: Tetheria Aero Hand Open, maker: TetherIA, morphology: hand, dof: 16, tier: other_mujoco,
+     models: [menagerie/tetheria_aero_hand_open], other: [playground_rss2025]}
+  - {id: sharpa_wave, name: Sharpa Wave, maker: Sharpa, morphology: hand, dof: 22, tier: model_only,
+     models: [menagerie/sharpa_wave, mjlab main asset_zoo/sharpa_wave], notes: In mjlab after 1.6.0; check for tasks when we bump the image.}
+  - {id: shadow_hand, name: Shadow Hand E3M5, maker: Shadow Robot, morphology: hand, dof: 24, tier: model_only, models: [menagerie/shadow_hand]}
+  - {id: shadow_dexee, name: Shadow DEX-EE, maker: Shadow Robot, morphology: hand, dof: 12, tier: model_only, models: [menagerie/shadow_dexee]}
+  - {id: allegro_hand, name: Allegro Hand V3, maker: Wonik Robotics, morphology: hand, dof: 16, tier: model_only, models: [menagerie/wonik_allegro]}
+  - {id: ability_hand, name: Ability Hand, maker: PSYONIC, morphology: hand, tier: model_only, models: [robot_descriptions/ability_hand_mj_description]}
+  - {id: grippers, name: "Robotiq 2F-85 (and v4), Panda gripper, UMI gripper", morphology: gripper, tier: model_only,
+     models: [menagerie/robotiq_2f85, menagerie/robotiq_2f85_v4, menagerie/franka_emika_panda/hand.xml, menagerie/umi_gripper],
+     notes: "End effectors to mount on an arm, not robots on their own."}
+
+  # Mobile manipulators and bases
+  - {id: stretch_3, name: Hello Robot Stretch 3 (and Stretch 2), maker: Hello Robot, morphology: mobile_manipulator, dof: 20, tier: model_only,
+     models: [menagerie/hello_robot_stretch_3, menagerie/hello_robot_stretch]}
+  - {id: tiago, name: PAL TIAGo / TIAGo++, maker: PAL Robotics, morphology: mobile_manipulator, dof: 22, tier: model_only,
+     models: [menagerie/pal_tiago, menagerie/pal_tiago_dual]}
+  - {id: rby1, name: Rainbow Robotics RBY1, maker: Rainbow Robotics, morphology: mobile_manipulator, dof: 28, tier: model_only, models: [menagerie/rainbow_robotics_rby1]}
+  - {id: tidybot, name: Stanford TidyBot, maker: Stanford, morphology: mobile_manipulator, dof: 18, tier: model_only, models: [menagerie/stanford_tidybot]}
+  - {id: google_robot, name: Google Robot, maker: Google, morphology: mobile_manipulator, dof: 9, tier: model_only, models: [menagerie/google_robot]}
+  - {id: robot_soccer_kit, name: Robot Soccer Kit (omnidirectional), maker: Rhoban, morphology: mobile_base, tier: model_only, models: [menagerie/robot_soccer_kit]}
+
+  # Drones
+  - {id: crazyflie_2, name: Bitcraze Crazyflie 2, maker: Bitcraze, morphology: drone, tier: model_only, models: [menagerie/bitcraze_crazyflie_2],
+     notes: "Thrust actuators, no joints; the templates' joint-position actions don't apply."}
+  - {id: skydio_x2, name: Skydio X2, maker: Skydio, morphology: drone, tier: model_only, models: [menagerie/skydio_x2]}
+
+  # Biomechanical
+  - {id: myosuite, name: MyoSuite musculoskeletal models, maker: MyoHub, morphology: musculoskeletal, tier: package,
+     projects: [mjlab_myosuite], other: [loco_mujoco (MyoSkeleton)]}
+  - {id: flybody, name: Flybody (fruit fly), maker: Google DeepMind / Janelia, morphology: insect, dof: 102, tier: model_only, models: [menagerie/flybody]}
+  - {id: ms_human_700, name: MS-Human-700, morphology: musculoskeletal, dof: 85, tier: model_only, models: [menagerie/ms_human_700]}
+  - {id: iit_softfoot, name: IIT SoftFoot, maker: IIT, morphology: foot, dof: 92, tier: model_only, models: [menagerie/iit_softfoot]}
+
+  # Not a robot
+  - {id: cartpole, name: Cartpole, morphology: classic_control, tier: ready, projects: [mjlab], notes: Useful as a fast pipeline check.}

@@ -20,11 +20,18 @@ function loadRobotMeta() {
       const yamlPath = path.join(REPO_ROBOTS_DIR, entry.name, 'robot.yaml');
       if (!fs.existsSync(yamlPath)) continue;
       const text = fs.readFileSync(yamlPath, 'utf8');
-      const idM = /^id:\s*["']?([^"'\r\n#]+)["']?/m.exec(text);
-      const engM = /^engine:\s*["']?([^"'\r\n#]+)["']?/m.exec(text);
-      if (idM) {
-        const id = idM[1].trim();
-        out[id] = { id, engine: engM ? engM[1].trim() : (id === 'roboracer' ? 'tf_agents_unity' : 'mjlab_rsl_rl') };
+      const field = (k) => {
+        const m = new RegExp(`^${k}:\\s*["']?([^"'\\r\\n#]+)["']?`, 'm').exec(text);
+        return m ? m[1].trim() : undefined;
+      };
+      const id = field('id');
+      if (id) {
+        out[id] = {
+          id,
+          engine: field('engine') || (id === 'roboracer' ? 'tf_agents_unity' : 'mjlab_rsl_rl'),
+          media_prefix: field('media_prefix'),
+          saved_models_subdir: field('saved_models_subdir'),
+        };
       }
     }
   }
@@ -32,6 +39,9 @@ function loadRobotMeta() {
 }
 
 export const ROBOT_META = loadRobotMeta();
+
+/** The manifests read now, so robots imported since the server started count too. */
+export const currentRobotMeta = loadRobotMeta;
 
 const CONTENT = Symbol('mcp content');
 
@@ -123,7 +133,11 @@ export function defined(obj) {
 const _order = { roboracer: 0, microduck: 1 };
 export const ROBOTS = Object.keys(ROBOT_META).sort((a, b) => (_order[a] ?? 10) - (_order[b] ?? 10) || a.localeCompare(b));
 
-export const robotArg = z.enum(ROBOTS);
+export const robotArg = z.string()
+  .refine((id) => Object.hasOwn(currentRobotMeta(), id), {
+    error: (iss) => `unknown robot "${iss.input}"; robots: ${Object.keys(currentRobotMeta()).join(', ')}`,
+  })
+  .describe(`Robot id: ${ROBOTS.join(', ')}, or any robot imported since.`);
 
 /** Car rows predate the robot field, so a missing one means roboracer. */
 export const robotOf = (row) => (typeof row === 'string' ? (row || 'roboracer') : ((row && row.robot) || 'roboracer'));
