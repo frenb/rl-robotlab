@@ -13,13 +13,17 @@ the result is phase 2d.
 
 | Skill | Status | Benchmark cases check |
 |---|---|---|
-| [`import-robot`](import-robot/SKILL.md) | written; case `go1` | manifest validates; tasks register; a short training run starts, exports and records clips |
-| [`author-task`](author-task/SKILL.md) | written; cases `aliengo`, `booster_t1`, `kuka_iiwa14` | model fetched with its license; tasks register; robot holds up under zero actions; no NaNs under random actions; a short run raises the reward |
+| [`import-robot`](import-robot/SKILL.md) | built; case `go1` (6 robots imported: `go1`, `g1`, `aliengo`, `pupper`, `qmini`, `tron1`) | manifest validates; tasks register; a short training run starts, exports and records clips |
+| [`author-task`](author-task/SKILL.md) | built; cases `aliengo`, `booster_t1`, `kuka_iiwa14` (also authored `pupper`, `qmini`, `tron1`) | model fetched with its license; tasks register; robot holds up under zero actions (stands / ≥ 1 s biped / holds pose); no NaNs under random actions; a short run raises the reward |
 | `develop-curriculum` | planned | curriculum validates; stages warm-start; gates use available metrics |
-| [`design-reward`](design-reward/SKILL.md) | written; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |
+| [`design-reward`](design-reward/SKILL.md) | built; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |
 | `change-ui` | planned | type check and build pass; scripted browser task succeeds |
 | `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
 | `create-skill`, `improve-skill` | planned | the new or edited skill's own benchmark score |
 
 A new skill is a folder with a `SKILL.md` (front matter `name` and
 `description`: what it does and when to use it) and at least one `bench/` case.
+
+Cursor-only workflow skills (`diagnose-training-run`, `sim-real-observation-gap`,
+and `deploy-policy-to-jetracer`) live separately under [`.cursor/skills/`](../.cursor/skills/)
+and are not part of `skill_bench`.

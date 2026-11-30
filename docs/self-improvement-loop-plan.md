@@ -263,27 +263,30 @@ read the manifest and never name a robot.
 Skills live in `skills/<name>/SKILL.md` in the repo, are versioned in git, and
 are loaded by the agent bridge (and readable by Cursor). Each has a
 `bench/` folder of cases: a starting state, a request, and automated checks.
+(Cursor-only workflow skills — `diagnose-training-run`,
+`sim-real-observation-gap`, and `deploy-policy-to-jetracer` — live separately
+under `.cursor/skills/` and are not part of `skill_bench`.)
 
 First set:
 
-| Skill | Benchmark cases check |
-|---|---|
-| `import-robot` | manifest validates; tasks register; a short training run starts, exports and records clips |
-| `author-task` | the model is fetched with its license; tasks register; the robot stands under zero actions; no NaNs under random actions; a short run raises the reward |
-| `develop-curriculum` | curriculum validates; stages warm-start; gates use available metrics |
-| `design-reward` | design lints; a short run trains without NaNs; it changes the intended terms only |
-| `change-ui` | type check and build pass; scripted browser task succeeds |
-| `create-metric` | the metric registers, computes on stored evals, and passes the replay checks |
-| `create-skill`, `improve-skill` | the new or edited skill's own benchmark score |
+| Skill | Status | Benchmark cases check |
+|---|---|---|
+| `import-robot` | built (`go1` case; 6 robots imported) | manifest validates; tasks register; a short training run starts, exports and records clips |
+| `author-task` | built (`aliengo`, `booster_t1`, `kuka_iiwa14` cases) | the model is fetched with its license; tasks register; the robot holds up under zero actions (stands for quadrupeds, ≥ 1 s for dynamic bipeds, holds pose for arms); no NaNs under random actions; a short run raises the reward |
+| `develop-curriculum` | planned (phase 2d) | curriculum validates; stages warm-start; gates use available metrics |
+| `design-reward` | built (`aliengo_bounce`, `openbeni_jump_roll` cases) | design lints; a short run trains without NaNs; it changes the intended terms only |
+| `change-ui` | planned | type check and build pass; scripted browser task succeeds |
+| `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
+| `create-skill`, `improve-skill` | planned (phase 2d) | the new or edited skill's own benchmark score |
 
-**Built (Nov 23): `import-robot`, first case run by hand.**
+**Built (Nov 23, expanded Nov 29): `import-robot`, `go1` case + 6 robots imported.**
 
 - `skills/README.md` indexes the set; the bridge lists each
   `skills/<name>/SKILL.md` in its prompt from the front matter and reads the
   file when a request matches (`skillLines` in `agent/src/agent.js`).
 - `skills/import-robot/`: `SKILL.md` (the procedure), `templates/mjlab/` (the
   manifest, compose overlay and worker plugin, about fifteen small files with
-  `{{placeholders}}`) and `bench/go1.yaml`.
+  `{{placeholders}}`), `robot-index.yaml`, and `bench/go1.yaml`.
 - Shared code the templates sit on, all new files in `rl_agent/mjlab_core/`:
   `train_entry.py` (mjlab's own `train` with the reward and experiment design
   hooks), `export.py` (ONNX for any mjlab task), `task_listing.py` (what a
@@ -291,59 +294,62 @@ First set:
   task-id pattern). Manifests gained `default_task` and `task_pattern`.
 - MCP tools (`mcp/console/src/tools/robots.js`): `scaffold_robot` (render and
   write, dry run, refuses to overwrite, validates the manifest after writing),
-  `check_robot` (manifest, plugin files, worker heartbeat, gyms, seeded
-  designs, then the smoke job's finish, ONNX, export check and clips on disk)
-  and `start_robot_smoke` (a 30-iteration, 512-env TRAIN job with clips).
+  `start_robot_worker`, `run_robot_tests`, `check_robot` (manifest, plugin files,
+  worker heartbeat, gyms, seeded designs, then the smoke job's finish, ONNX,
+  export check and clips on disk) and `start_robot_smoke` (a 30-iteration,
+  512-env TRAIN job with clips).
 - Shared code that named robots now reads the manifests: MCP media roots,
   the reward-spec tool's robot list, the dashboard's worker logs and spec
-  default task, and the registry tests.
-- First import: Unitree Go1 (mjlab's own robot) on the `beni_trainer` image,
-  as `robots/go1`, `rl_agent/go1`, `compose/go1.yml` and the `go1-trainer`
-  service. All checks before the smoke test pass; a hand-run 4-iteration
-  train, export (48 observations, 12 actions) and clip worked in the
-  container. The queued smoke job runs when the queue reaches it.
+  default task, and the registry tests. `curriculum-runner` and
+  `experiment-engine` also reload manifests each tick without needing a restart.
+- Imported robots: six mjlab robots now run in the lab on `beni_trainer` —
+  Unitree Go1 (`go1`, 48 obs / 12 act), Unitree G1 (`g1`), Unitree Aliengo
+  (`aliengo`), Pupper V3 (`pupper`), Unitree Qmini (`qmini`), and LimX TRON1
+  (`tron1`, 36 obs / 8 act) — each with `robots/<id>/robot.yaml`,
+  `rl_agent/<id>/`, and `compose/<id>.yml`. All six passed plugin tests, smoke
+  training, ONNX export + validation, clip recording, and trained policies
+  (`go1`, `g1`, `pupper`, `qmini` passed curricula; `tron1` and `aliengo`
+  trained and rendered progression clips).
 
-Not yet: the `skill_bench` runner, templates for non-mjlab robots, and
-`Start-Stack.ps1` picking up imported robots' overlays.
+Not yet: the automated `skill_bench` runner (phase 2d), templates for
+non-mjlab robots, and `Start-Stack.ps1` picking up imported robots' overlays
+(workers are started with `start_robot_worker` or `-f compose/<id>.yml`).
 
-**Built (Nov 23): `author-task`, first case Unitree Aliengo.** `import-robot`
-needs tasks that already exist; most robots with public MuJoCo models
-(`model_only` in `skills/import-robot/robot-index.yaml`) have none. This skill
-writes them.
+**Built (Nov 23, expanded Nov 29): `author-task`, 3 templates, 3 bench cases.**
+`import-robot` needs tasks that already exist; most robots with public MuJoCo
+models (`model_only` in `skills/import-robot/robot-index.yaml`) have none. This
+skill writes them.
 
-- `skills/author-task/`: `SKILL.md`, `templates/quadruped_velocity/` (mjlab's
-  Go1 velocity task, rough and flat, with the robot's bodies, feet, joints,
-  limits and pose as placeholders) and `bench/aliengo.yaml`.
+- `skills/author-task/`: `SKILL.md`, three templates (`quadruped_velocity`,
+  `humanoid_velocity`, `arm_reach`), and bench cases `bench/aliengo.yaml`,
+  `bench/booster_t1.yaml`, and `bench/kuka_iiwa14.yaml`.
 - Shared code, new files in `rl_agent/mjlab_core/`: `mjcf_prep.py` prepares a
   raw model at load time (floor, motors and sensors removed; the IMU sensors
   the velocity task reads added; margins zeroed; collision geoms and feet
   named; PD gains from armature and a natural frequency; standing height from
-  the default pose) and `task_check.py` runs the checks. `train_entry.py` and
-  `export.py` now put `rl_agent/` on the import path so packages written into
+  the default pose), `reach.py` (arm target command and reward), and
+  `task_check.py` (judges standing by balance type: quadrupeds must stand,
+  dynamic bipeds `BALANCE = "dynamic"` must stay up a median 1 s under held
+  joints, arms must hold pose; includes tracebacks on failure). `train_entry.py`
+  and `export.py` put `rl_agent/` on the import path so packages written into
   `rl_agent/<id>/tasks` load.
 - MCP tools (`mcp/console/src/tools/tasks.js`): `fetch_robot_model` (a model
   folder from GitHub at a pinned commit, with its license and a
-  `SOURCE.txt`), `scaffold_task` (dry run, refuses to overwrite) and
+  `SOURCE.txt`), `scaffold_task` (dry run, refuses to overwrite, emits float
+  default poses so `reset_joints_by_offset` doesn't hit Long/Float errors) and
   `check_task` (in a running `beni_trainer` container, never OpenBeni's).
-- Aliengo (`unitree_mujoco` at robot_descriptions' pin, BSD-3-Clause) is
-  `rl_agent/aliengo/tasks`. With mjlab's default 10 Hz gains on the model's
-  generic 0.01 armature it learned (reward -0.35 to 7.8 in 60 iterations) but
-  sat down under zero actions; at 14 Hz (77 N·m/rad, the range Aliengo
-  controllers use) it stands, on rough ground too, and learned faster
-  (0.13 to 20.6). Then imported with `import-robot` (`robots/aliengo`,
-  `compose/aliengo.yml`, `aliengo-trainer`): plugin tests and every check
-  before the smoke test pass; the smoke job waits in the queue.
+- Authored and imported into the lab: Unitree Aliengo (`rl_agent/aliengo/tasks`,
+  `quadruped_velocity`, 14 Hz gains), Pupper V3 (`rl_agent/pupper/tasks`,
+  `quadruped_velocity`), Unitree Qmini (`rl_agent/qmini/tasks`,
+  `humanoid_velocity`), and LimX TRON1 (`rl_agent/tron1/tasks`,
+  `humanoid_velocity`, 18 Hz gains).
+- Authored as unimported bench packages: Booster T1 (`rl_agent/booster_t1/tasks`,
+  Menagerie, Apache-2.0; up 2.0 s, reward -3.6 to -1.0 in 60 iterations) and
+  KUKA iiwa 14 (`rl_agent/kuka_iiwa14/tasks`, Menagerie, BSD-3; joint2 sags
+  0.15 rad, reward 1.9 to 17.1).
 
-Built since: `humanoid_velocity` (mjlab's G1 task; feet are whole bodies,
-motors in groups) and `arm_reach` (fixed base, end effector to targets sampled
-around its home position; command and reward in `mjlab_core/reach.py`).
-`task_check` now judges standing by balance type: quadrupeds must stand, bipeds
-(`BALANCE = "dynamic"`) must stay up a median 1 s under held joints (mjlab's
-own G1 falls in 1.4 s, so "stands" was the wrong test), arms must hold their
-pose. Bench cases: Booster T1 (Menagerie, Apache-2.0; up 2.0 s, reward -3.6 to
--1.0 in 60 iterations) and KUKA iiwa 14 (Menagerie, BSD-3; joint2 sags 0.15
-rad, reward 1.9 to 17.1). Neither is imported yet. Still to come: a lift
-template for arms with grippers.
+Still to come: a lift/grasp template for arms with grippers, and importing
+Booster T1 and KUKA iiwa 14.
 
 **Built (Nov 24): `design-reward`, cases Aliengo and OpenBeni.** A design for
 an mjlab robot (a `TERMS` delta on a task's reward) from a behaviour and its
@@ -369,9 +375,11 @@ them.
   (-31 to -82 in 60 iterations on its own terms), so a design's short run is
   judged on staying finite and its trend is compared against `TERMS = {}`;
   and a JSON list against a task's tuple is not an edit.
+- Also used in ongoing locomotion tuning (e.g. `tron1-straighter-walk`,
+  `qmini-straighter-walk`, `g1-clearer-gait`).
 
-Not yet: the case runs end at a saved design; the experiment that tests it
-against the current one is proposed, not run, by the cases.
+Not yet: automated `skill_bench` execution (phase 2d), and running the
+proposed experiment end-to-end inside the bench cases.
 
 ## Phases
 
