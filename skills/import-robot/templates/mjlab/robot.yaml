@@ -1,0 +1,48 @@
+# Declarative manifest for {{display_name}}. Written by the import-robot skill
+# (scaffold_robot); published to db.robots when the {{id}} worker starts and
+# read by rl_agent/robots_registry.py.
+
+id: {{id}}
+display_name: {{display_name}}
+morphology: {{morphology}}
+description: "{{description}}"
+badge_color: {{badge_color}}
+
+engine: mjlab_rsl_rl
+worker_queue_id: {{id}}
+models_dir: {{workdir}}/logs
+saved_models_subdir: {{id}}
+media_prefix: {{workdir}}/logs/
+checkpoint_format: pt
+export_formats: [onnx]
+recurrent: {{recurrent}}
+default_task: {{default_task}}
+# Tasks this robot owns: every registered mjlab task id matching this pattern.
+task_pattern: "{{task_pattern}}"
+
+course_label: Task
+iter_label: Max iters
+default_job_types: [TRAIN, EVAL, EXPORT, VIDEO]
+
+{{deploy_shapes_block}}supports:
+  eval: true
+  export: true
+  video: true
+  weakness_map: false
+  demos: false
+  unity_clients: false
+  reward_specs: false
+  live_view: false
+
+# Curriculum builder (rl_agent/curriculum). A warm start passes
+# --agent.resume, which restores the whole rsl_rl runner state, so carry is
+# all of these or none. Gates read an EVAL job's eval_results.
+curriculum:
+  enabled: true
+  budget_field: max_iterations
+  checkpoint_field: {{id}}_checkpoint
+  carry: [weights, optimizer, entropy, normalizer]
+  carry_atomic: true
+  carry_same_task: true
+  early_stop: false
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]

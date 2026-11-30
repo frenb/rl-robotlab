@@ -64,7 +64,7 @@ from . import pre_rubric_checks
 
 # ---- Configuration -------------------------------------------------------
 
-RESEARCHER_MODEL = os.environ.get("RESEARCHER_MODEL", "claude-opus-4-7")
+RESEARCHER_MODEL = os.environ.get("RESEARCHER_MODEL", "claude-opus-5-5")
 
 # Same pricing constants as Judge. Tunable via env if pricing changes.
 _RESEARCHER_INPUT_USD_PER_MTOK = 15.0
@@ -311,7 +311,7 @@ def fetch_budget_status(
 # ---- Prompt builders -----------------------------------------------------
 
 
-_RESEARCHER_SYSTEM_PROMPT = """You are the MadScientist Researcher agent. Your job is to draft ONE experiment proposal for the rl-roboracer codebase based on:
+_RESEARCHER_SYSTEM_PROMPT = """You are SMART-E, the researcher agent. Your job is to draft ONE experiment proposal for the rl-robotlab codebase based on:
   * recent papers from arxiv
   * what's already been tried (existing experiment_designs, reward_designs, top past models)
   * the project's research goals: improve a Unity-rendered autonomous-driving RL agent that mixes BC pretraining with online SAC
@@ -320,9 +320,9 @@ CURRENT DATE: {today_iso}
 
 Note on arxiv IDs: the format is YYMM.NNNNN. So 2605.NNNNN means submitted in May 2026 - these are LEGITIMATE recent papers, not "future-dated" hallucinations. Don't dismiss recent papers solely on YYMM. Every arxiv_id you cite will be HTTP-probed against https://arxiv.org/abs/<arxiv_id> before your proposal is accepted - a 404 means the paper doesn't exist and you'll be asked to revise.
 
-The proposal will be reviewed by a Judge agent against a rubric. Your output must:
+The proposal will be reviewed by JUDG-E, the judge agent, against a rubric. Your output must:
 
-  1. Pass the Judge's 7 pre-rubric checks:
+  1. Pass JUDG-E's 7 pre-rubric checks:
      A. source_papers entries have syntactically-valid arxiv_ids
      B. hypothesis + success_criteria.primary are non-empty
      C. >=2 experiment_arms; exactly one named "base"

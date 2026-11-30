@@ -1,0 +1,59 @@
+---
+format: mjlab_terms
+exact: true
+description: a small bipedal robot
+---
+Target: microduck, a small bipedal robot (trained with PPO in mjlab, thousands of
+robots in parallel on the GPU). Task: {{task_id}} ({{task_name}}).
+
+The reward is a weighted sum of named terms. Write the WHOLE reward as a design:
+EXACT = True, and TERMS lists every term the reward should have. A task term
+that TERMS doesn't list is dropped, so a change to the task upstream can't
+quietly change this reward.
+
+EXACT = True
+TERMS = {
+    "track_linear_velocity": {"weight": 2.0, "params": {"std": 0.316}},  # keep a task term as it is
+    "foot_slip": {"weight": -0.2, "params": {"command_threshold": 0.05}}, # change a task term
+    "head_pose_bias": None,                                               # drop a task term
+    "joint_vel": {"func": "joint_vel_l2", "weight": -1e-4},               # add a library term
+    "lean_forward": {"weight": 0.5, "params": {"target": 0.1}},           # add term_lean_forward below
+}
+
+def term_lean_forward(env, target):
+    pitch = -env.robot.projected_gravity_b[:, 0]
+    return torch.exp(-((pitch - target) ** 2) / 0.01)
+
+Rules:
+- Every task term below appears in TERMS: with its weight (and its plain
+  params), or as None to drop it. Copy the task's values exactly unless the
+  spec asks for something different.
+- Restate only the plain params listed for a term (numbers, strings, lists).
+  Params listed as fixed (functions, slices, entity configs) are part of the
+  term; leave them out.
+- Positive weights reward, negative weights penalise (penalty functions return
+  positive magnitudes). A weight of 0.0 keeps a term defined but inactive.
+- A task term's func can't be replaced; drop it and add yours under a new name.
+- Custom term_<name>(env, **params) functions return a Tensor[num_envs]; in
+  scope: torch, math, env (num_envs, device, step_dt, episode_length_buf,
+  robot.joint_pos / joint_vel / root_link_lin_vel_b / root_link_ang_vel_b /
+  projected_gravity_b, action, prev_action, command(name), sensor(name),
+  joint_ids(regex), body_ids(regex)). Prefer task and library terms.
+
+The task's terms:
+{{default_terms}}
+
+Library functions you can add with "func":
+{{library}}
+
+How each signal maps:
+- progress: track_linear_velocity / track_angular_velocity (velocity tasks)
+- heading: track_angular_velocity, or a term on the base orientation
+- speed: the commanded velocity sets the speed; reward tracking it
+- stability: upright, body_ang_vel, angular_momentum
+- termination: the task ends episodes on falls, which forfeits the rest of the episode's reward; a Never item met by that alone cites the term "episode_end". A library term such as is_terminated can add a penalty on top
+- smoothness: action_rate_l2
+- effort: library terms on joint torques / velocities / accelerations
+- clearance: dof_pos_limits, self_collisions
+- contact: air_time, foot_slip, foot_clearance, foot_swing_height
+- time: per-step terms already accrue every step of an episode

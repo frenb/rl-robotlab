@@ -1,6 +1,11 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { get, list, post } from '../api.js';
-import { defineTool, resolveRow, compact, defined, truncate, robotArg, robotOf } from '../util.js';
+import { REPO_ROOT, run } from '../docker.js';
+import { pickTrainerContainer, runTaskCheck } from './tasks.js';
+import { defineTool, resolveRow, compact, defined, truncate, robotArg, robotOf, ROBOTS, isMjlab } from '../util.js';
 
 const META_KEYS = new Set(['_id', 'name', 'description', 'author', 'archived', 'version', 'created_at', 'updated_at', 'robot']);
 const archivedFilter = (include) => (r) => include || !r.archived;
@@ -18,6 +23,22 @@ async function schemaFields(robot = 'roboracer') {
 // Car designs define reward_standard / reward_success / reward_failure; duck
 // designs edit the task's reward terms through a top-level TERMS dict.
 const lintDesign = (code, robot, task) => post('/lint_reward_design', defined({ code, robot, task_id: task }));
+
+/** Where an mjlab robot's design module lives (rl_agent/<dir>/reward_design.py), the
+ * modules that register its tasks (read from its list_tasks.py) and its trainer image. */
+export function designPlugin(robot, root = REPO_ROOT) {
+  const dir = robot === 'microduck' ? 'duck' : robot;
+  const listing = path.join(root, 'rl_agent', dir, 'list_tasks.py');
+  if (!fs.existsSync(path.join(root, 'rl_agent', dir, 'reward_design.py')) || !fs.existsSync(listing)) {
+    throw new Error(`rl_agent/${dir} has no reward_design.py and list_tasks.py; is ${robot} an imported mjlab robot?`);
+  }
+  const text = fs.readFileSync(listing, 'utf8');
+  const tuple = text.match(/^REGISTER_MODULES\s*=\s*\(([^)]*)\)/m);
+  const register = tuple
+    ? [...tuple[1].matchAll(/["']([\w.]+)["']/g)].map((m) => m[1])
+    : [...text.matchAll(/^import ([\w.]+)\s+# noqa: F401 - registers/gm)].map((m) => m[1]);
+  return { dir, register, image: robot === 'microduck' ? 'duck_trainer' : 'beni_trainer' };
+}
 
 export function register(server) {
   // ---- reward designs ------------------------------------------------
@@ -94,6 +115,49 @@ export function register(server) {
     return { updated: String(row._id), matched: res.matchedCount, version: (row.version || 0) + 1 };
   });
 
+  defineTool(server, 'check_reward_design', {
+    title: 'Check a reward design in simulation',
+    description: 'Step 5 of the design-reward skill: applies an mjlab robot\'s reward design (saved, by id or name, or '
+      + 'unsaved code) to a task the way its worker does at job start, in a running trainer container (never '
+      + 'OpenBeni\'s worker), and checks: the design applies (with its plan: the terms it drops, overrides and adds; '
+      + 'edits: each touched term\'s weight before -> after and changed params; and the terms the task ends up with); '
+      + 'zero and random actions keep observations, rewards and every reward term finite (each term\'s mean weighted '
+      + 'per-step value under random actions is returned); custom term_ functions never raise; and with '
+      + 'train_iterations, a short PPO run on the design keeps the mean reward finite (its trend is reported, not '
+      + 'judged: run TERMS = {} the same way to compare). Uses the shared GPU briefly. ok is true when all pass.',
+    readOnly: true,
+    input: {
+      robot: robotArg.refine((r) => isMjlab(r), { message: 'design checks are for mjlab robots' }),
+      task: z.string().describe('mjlab task id, e.g. Beni-Jump-Flat (list_gyms has each robot\'s tasks).'),
+      design: z.string().optional().describe('Saved design id or name.'),
+      code: z.string().optional().describe('Unsaved design code (a TERMS dict); instead of design.'),
+      train_iterations: z.number().int().min(0).max(300).optional().describe('Short PPO run length; 0 (default) skips it. 60 is enough to see the reward rise.'),
+      train_envs: z.number().int().min(64).max(4096).optional().describe('Environments for the short run; default 1024.'),
+    },
+  }, async ({ robot, task, design, code, train_iterations = 0, train_envs = 1024 }) => {
+    if (!design === !code) throw new Error('give exactly one of design (a saved id or name) or code');
+    let doc = { name: 'unsaved', code };
+    if (design) {
+      const row = resolveRow(await list('/get_reward_designs'), design, 'reward design');
+      if (robotOf(row) !== robot) throw new Error(`${row.name} is a ${robotOf(row)} design, not ${robot}`);
+      doc = { name: row.name, code: row.code, version: row.version };
+    }
+    const { dir, register, image } = designPlugin(robot);
+    const container = await pickTrainerContainer(robot === 'microduck' ? dir : robot, image);
+    const local = path.join(os.tmpdir(), `reward_design_${Date.now()}.json`);
+    const remote = `/tmp/${path.basename(local)}`;
+    fs.writeFileSync(local, JSON.stringify(doc));
+    try {
+      await run('docker', ['cp', local, `${container}:${remote}`], { timeoutMs: 60000 });
+    } finally {
+      fs.rmSync(local, { force: true });
+    }
+    const result = await runTaskCheck(container, ['--register', ...register, '--task', task,
+      '--reward-design', remote, '--design-plugin', `/python_ws/src/${dir}`,
+      '--train-iterations', String(train_iterations), '--train-envs', String(train_envs)]);
+    return { robot, design: doc.name, version: doc.version, container, ...result };
+  });
+
   defineTool(server, 'set_reward_design_archived', {
     title: 'Archive / unarchive reward design',
     description: 'Archived designs are hidden from the New Job picker; models that used them still resolve them.',
@@ -105,16 +169,60 @@ export function register(server) {
   });
 
   defineTool(server, 'get_reward_term_catalog', {
-    title: 'MicroDuck reward-term library',
-    description: 'The reward functions a microduck design can add as a term ("func": name), with their parameters. A task\'s '
-      + 'default terms (what TERMS edits) are on its gym: get_gym.',
+    title: 'mjlab reward-term library',
+    description: 'The reward functions an mjlab robot\'s design can add as a term ("func": name), with their parameters, '
+      + 'as its worker last published them. A task\'s default terms (what TERMS edits) are on its gym: get_gym.',
     readOnly: true,
-    input: { brief: z.boolean().optional().describe('Names and parameters only, docs cut to 120 characters.') },
-  }, async ({ brief }) => {
-    const doc = await get('/get_reward_term_catalog', { robot: 'microduck' });
+    input: {
+      robot: robotArg.refine((r) => isMjlab(r), { message: 'the library is for mjlab robots' }).optional().describe('Default microduck.'),
+      brief: z.boolean().optional().describe('Names and parameters only, docs cut to 120 characters.'),
+    },
+  }, async ({ robot = 'microduck', brief }) => {
+    const doc = await get('/get_reward_term_catalog', { robot });
     const fns = doc.functions || [];
-    return { robot: 'microduck', count: fns.length, functions: brief ? fns.map((f) => ({ ...f, doc: truncate(f.doc, 120) })) : fns };
+    return { robot, count: fns.length, functions: brief ? fns.map((f) => ({ ...f, doc: truncate(f.doc, 120) })) : fns };
   });
+
+  // ---- reward specs ----------------------------------------------------
+
+  defineTool(server, 'list_reward_specs', {
+    title: 'List reward specs',
+    description: 'Reward Specs tab: each spec with its robots, compile status per robot (fresh / stale / missing), the '
+      + 'latest compile\'s state and reward-test result, and what it was written from (source_task "robot:TASK" for a '
+      + 'task\'s built-in reward, source_design for a converted hand-written design). Published specs appear as reward '
+      + 'designs with ids "spec:<spec id>:<robot>".',
+    readOnly: true,
+    input: { robot: robotArg.optional().describe('Only specs for this robot.'), include_archived: z.boolean().optional() },
+  }, async ({ robot, include_archived }) => (await get('/get_design_specs', { brief: 1 })).specs
+    .filter(archivedFilter(include_archived))
+    .filter((s) => !robot || s.robots.includes(robot)));
+
+  defineTool(server, 'write_task_reward_spec', {
+    title: 'Write reward spec for a task\'s reward',
+    description: 'SMART-E writes a reward spec describing an mjlab task\'s built-in reward (microduck, openbeni), compiles '
+      + 'it with the robot\'s template into a design listing every task term (EXACT = True), runs the 100-step reward test '
+      + 'against the task\'s own reward, and publishes it when the test passes (publish=false leaves it pending on the '
+      + 'Reward Specs tab). Takes 2-5 minutes and a few LLM calls; returns a write_id at once, then poll '
+      + 'get_task_reward_spec_write. Task ids are on the robot\'s gyms (list_gyms). A task that already has a spec reuses '
+      + 'it unless redo.',
+    input: {
+      robot: robotArg.refine((r) => isMjlab(r), { message: 'specs are for mjlab robots' }),
+      task: z.string().describe('mjlab task id, e.g. Mjlab-StandUp-Flat-MicroDuck or Beni-Jump-Flat.'),
+      redo: z.boolean().optional().describe('Rewrite and recompile an existing spec for this task.'),
+      publish: z.boolean().optional().describe('Default true: publish when the reward test passes.'),
+    },
+  }, async ({ robot, task, redo, publish }) => post('/write_task_reward_spec', defined({ robot, task_id: task, redo, publish })));
+
+  defineTool(server, 'get_task_reward_spec_write', {
+    title: 'Spec write progress',
+    description: 'Progress of write_task_reward_spec: status (queued / running / done / error), its log, and when done '
+      + 'the spec id, whether it was published, the static term comparison and the reward test result. Without id, the '
+      + 'most recent writes.',
+    readOnly: true,
+    input: { id: z.string().optional().describe('write_id from write_task_reward_spec.') },
+  }, async ({ id }) => (id ? get('/get_spec_writes', { id }) : (await get('/get_spec_writes', { limit: 10 })).writes
+    .map((w) => ({ _id: String(w._id), ...compact(w, ['robot', 'task_id', 'status', 'spec_id', 'error', 'created_at', 'finished_at']),
+      published: w.result ? w.result.published : null }))));
 
   // ---- experiment designs ----------------------------------------------
 

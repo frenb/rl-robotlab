@@ -1394,6 +1394,12 @@ def main(
     # Jump-Start RL guide/learner handoff stages (see jsrl.py). 0 = off.
     jsrl_stages_val=0,
     jsrl_tolerance_val=0.9,
+    jsrl_max_horizon_val=0,
+    jsrl_consecutive_val=2,
+    jsrl_window_val=0,
+    jsrl_gate_episodes_val=2,
+    jsrl_learner_scratch_val=0,
+    jsrl_eval_log_every_val=5,
     batch_size_val=256,
     critic_learning_rate_val=3e-5,
     actor_learning_rate_val=3e-5,
@@ -1461,10 +1467,10 @@ def main(
     critic_joint_fc_layer_params_y=512,
     log_interval_val=5000,
     num_eval_episodes_val=10,
-    # New-job "Skip first eval": omit the two cold-start get_eval_metrics()
-    # runs (first_eval + pre_train_eval, 10 episodes each, 100 goals/ep
-    # on donut*). In-loop evals are unchanged. From-scratch vision jobs
-    # otherwise sit in EVAL begin for hours before TRAIN begin.
+    # New-job "Skip first eval": omit the cold-start get_eval_metrics()
+    # run (first_eval, 10 episodes, 100 goals/ep on donut*). In-loop
+    # evals are unchanged. From-scratch vision jobs otherwise sit in
+    # EVAL begin before TRAIN begin.
     skip_first_eval_val=False,
     eval_interval_val=5000,
     # Target fraction of training-loop WALL-CLOCK spent in eval (the rest is
@@ -2307,10 +2313,12 @@ def main(
         trajectory_dataset, _dataset_with_source = (
             collect_training_data.camera_train_datasets(
                 _camera_demo_dirs, _course_type,
-                source_counts=demo_source_counts_val))
+                source_counts=demo_source_counts_val,
+                env_discount=env_discount_val))
         print(
             f"main: streaming camera demos for BC and Reverb prefill "
-            f"from {_camera_demo_dirs}",
+            f"from {_camera_demo_dirs} (non-terminal demo discount "
+            f"relabelled to env_discount={env_discount_val})",
             flush=True)
 
     _phase("agent_build (SAC)")
@@ -2610,6 +2618,14 @@ def main(
                           sample_batch_size=batch_size, num_steps=2).prefetch(5)
                       if demo_replay is not None else dataset)
         _critic_warmup_fn = _make_critic_warmup_fn(tf_agent, strategy, _warmup_ds)
+    # JSRL cold start (paper A.2.1, the Table 1 setting): BC trains the guide,
+    # then the learner goes back to these untrained weights.
+    _actor_init_weights = (
+        actor_net.get_weights()
+        if (int(jsrl_stages_val or 0) > 0
+            and int(jsrl_learner_scratch_val or 0) > 0
+            and not is_resume_val)
+        else None)
     if (_bc_steps > 0 or _critic_warmup_fn is not None) and not is_resume_val:
         collect_training_data.bc_pretrain_actor_net(
             actor_net=actor_net,
@@ -2639,6 +2655,7 @@ def main(
     # Jump-Start RL guide: a frozen copy of the BC actor, saved beside the
     # Learner checkpoint because on resume actor_net holds the learner.
     _jsrl_curriculum = None
+    _jsrl_train_gate = None
     _jsrl_guide_policy = None
     if int(jsrl_stages_val or 0) > 0:
         import jsrl
@@ -2657,13 +2674,30 @@ def main(
         else:
             _guide_net.set_weights(actor_net.get_weights())
             jsrl.save_guide(learner_dir, _guide_net)
+            if _actor_init_weights is not None:
+                actor_net.set_weights(_actor_init_weights)
         _jsrl_guide_policy = py_tf_eager_policy.PyTFEagerPolicy(
             _guide_tf_policy, use_tf_function=True)
         _jsrl_curriculum = jsrl.JsrlCurriculum(
-            jsrl_stages_val, jsrl_tolerance_val)
+            jsrl_stages_val, jsrl_tolerance_val,
+            consecutive=int(jsrl_consecutive_val or 2),
+            window=int(jsrl_window_val or 0))
+        _jsrl_train_gate = (
+            jsrl.TrainingEpisodeGate(_jsrl_curriculum,
+                                     int(jsrl_gate_episodes_val or 1))
+            if _jsrl_curriculum.window > 0 else None)
+        if _jsrl_train_gate is not None:
+            _gate_desc = (
+                f"gate=collect episodes, {_jsrl_train_gate.episodes} per "
+                f"sample, moving average of {_jsrl_curriculum.window} vs best")
+        else:
+            _gate_desc = (f"gate=evals vs guide, consecutive="
+                          f"{_jsrl_curriculum.consecutive}")
         print(f"main: JSRL ENABLED (stages={int(jsrl_stages_val)}, "
-              f"tolerance={float(jsrl_tolerance_val)}, guide="
-              f"{'restored' if is_resume_val else 'BC actor copy'})",
+              f"tolerance={float(jsrl_tolerance_val)}, {_gate_desc}, "
+              f"max_horizon={int(jsrl_max_horizon_val or 0)}, "
+              f"guide={'restored' if is_resume_val else 'BC actor copy'}, "
+              f"learner={'restored' if is_resume_val else 'from scratch' if _actor_init_weights is not None else 'BC actor copy'})",
               flush=True)
 
     # ---- Reverb table restore (resume path) --------------------------------
@@ -2784,7 +2818,8 @@ def main(
         steps_per_run=1,
         metrics=actor.collect_metrics(10),
         summary_dir=train_dir,
-        observers=[rb_observer, env_step_metric])
+        observers=[rb_observer, env_step_metric]
+                  + ([_jsrl_train_gate] if _jsrl_train_gate is not None else []))
 
     # On resume, re-seed the cumulative counters (EnvironmentSteps /
     # NumberOfEpisodes) from the pre-pause snapshot so their TensorBoard curves
@@ -2823,16 +2858,19 @@ def main(
 
     # JSRL gate evals (guide alone, then guide+learner) get their own actor
     # and TensorBoard run so they never mix into the learner's eval curve.
+    # Capped at 3 episodes so gate checks stay quick (~1-2 min instead of ~15 min)
+    # under eval_time_fraction while solo eval_actor keeps the full num_eval_episodes.
     _jsrl_eval_policy = None
     _jsrl_eval_actor = None
     if _jsrl_curriculum is not None:
+        _jsrl_eval_episodes = max(1, min(int(num_eval_episodes), 3))
         _jsrl_eval_policy = jsrl.JsrlPolicy(_jsrl_guide_policy, eval_policy)
         _jsrl_eval_actor = actor.Actor(
             eval_env,
             _jsrl_eval_policy,
             train_step,
-            episodes_per_run=num_eval_episodes,
-            metrics=actor.eval_metrics(num_eval_episodes),
+            episodes_per_run=_jsrl_eval_episodes,
+            metrics=actor.eval_metrics(_jsrl_eval_episodes),
             summary_dir=os.path.join(os.path.dirname(eval_dir), "jsrl_eval"),
             summary_interval=1)
 
@@ -2851,16 +2889,47 @@ def main(
         _jsrl_collect_policy.guide_steps = _jsrl_curriculum.guide_steps
         jsrl.save_state(learner_dir, _jsrl_curriculum)
 
+    def _jsrl_log_train_gate(step, sample, advanced):
+        """Log one collect-episode gate sample (and apply an advance)."""
+        _c = _jsrl_curriculum
+        _avg = _c.last_average
+        if advanced:
+            _jsrl_set_guide_steps()
+        else:
+            jsrl.save_state(learner_dir, _c)
+        tf.summary.scalar('jsrl/guide_steps', data=_c.guide_steps, step=step)
+        tf.summary.scalar('jsrl/stage', data=_c.stage, step=step)
+        tf.summary.scalar('jsrl/train_sample', data=sample, step=step)
+        if _c.best is not None:
+            tf.summary.scalar('jsrl/best_moving_average', data=_c.best,
+                              step=step)
+            tf.summary.scalar('jsrl/threshold', data=_c.threshold, step=step)
+        if _avg is not None:
+            tf.summary.scalar('jsrl/moving_average', data=_avg, step=step)
+        _avg_txt = "n/a" if _avg is None else f"{_avg:.3f}"
+        _best_txt = "n/a" if _c.best is None else f"{_c.best:.3f}"
+        print(f"JSRL train gate: train_step={step} sample={sample:.3f} "
+              f"moving_avg={_avg_txt} best={_best_txt} "
+              f"window={len(_c.samples)}/{_c.window} "
+              f"stage={_c.stage}/{_c.stages}"
+              f"{' ADVANCED -> guide_steps=' + str(_c.guide_steps) if advanced else ''}",
+              flush=True)
+
     if _jsrl_curriculum is not None:
         if is_resume_val and jsrl.load_state(learner_dir, _jsrl_curriculum):
             print(f"main: JSRL RESUME {_jsrl_curriculum.to_dict()}", flush=True)
         else:
             _g_ret, _g_len = _run_jsrl_eval(10 ** 9)
-            _jsrl_curriculum.start(_g_len, _g_ret)
+            _h0 = _g_len
+            if int(jsrl_max_horizon_val or 0) > 0:
+                _h0 = min(_h0, int(jsrl_max_horizon_val))
+            _jsrl_curriculum.start(_h0, _g_ret)
             print(f"main: JSRL guide alone: AverageReturn={_g_ret:.3f} "
                   f"AverageEpisodeLength={_g_len:.1f} -> horizon="
-                  f"{_jsrl_curriculum.horizon} steps, stage threshold="
-                  f"{_jsrl_curriculum.threshold:.3f}", flush=True)
+                  f"{_jsrl_curriculum.horizon} steps "
+                  f"(cap={int(jsrl_max_horizon_val or 0)}), stage threshold="
+                  f"{'best moving average' if _jsrl_train_gate else f'{_jsrl_curriculum.threshold:.3f}'}",
+                  flush=True)
         _jsrl_set_guide_steps()
 
     # Triggers to save the agent's policy checkpoints.
@@ -3077,12 +3146,25 @@ def main(
     if skip_first_eval:
         print(
             "main: skip_first_eval - omitting cold-start eval "
-            "(first_eval + pre_train_eval). In-loop evals still run.",
+            "(first_eval). In-loop evals still run.",
             flush=True)
         metrics = {"AverageReturn": 0.0, "AverageEpisodeLength": 0.0}
     else:
         metrics = get_eval_metrics()
-        _save_if_new_best(metrics)
+        # Fresh JSRL starts with a static-BC policy whose return is already
+        # high; seeding max_avg_return from it would block every RL model
+        # checkpoint and clip until SAC surpasses BC. Keep max_avg_return at
+        # 0.0 for the RL loop (resumes still check the restored RL weights).
+        if _jsrl_curriculum is None or is_resume_val:
+            _save_if_new_best(metrics)
+        else:
+            print(
+                f"main: JSRL step-0 learner "
+                f"({'untrained' if _actor_init_weights is not None else 'BC'}) "
+                f"baseline={metrics['AverageReturn']:.4f} "
+                f"(not saved as model; max_avg_return stays at {max_avg_return:.4f} "
+                f"to track RL progress).",
+                flush=True)
 
     def log_eval_metrics(step, metrics):
         eval_results = (', ').join(
@@ -3179,15 +3261,10 @@ def main(
             f"{int(train_step.numpy())} (skipping post-BC reset).",
             flush=True)
 
-    _phase("pre_train_eval")
-    # Evaluate the agent's policy once before training (unless the job
-    # asked to skip both cold-start evals and go straight to TRAIN).
-    if skip_first_eval:
-        avg_return = metrics["AverageReturn"]
-    else:
-        pre_train_metrics = get_eval_metrics()
-        _save_if_new_best(pre_train_metrics)
-        avg_return = pre_train_metrics["AverageReturn"]
+    # Reuse first_eval's result rather than running a second identical
+    # 10-episode cold-start eval (pre_train_eval used to sit after a
+    # mid-startup bc_agent_training() call that no longer runs here).
+    avg_return = metrics["AverageReturn"]
     returns = [avg_return]
     curr_iteration=0
     print("Num iterations: " + str(num_iterations), flush=True)
@@ -3217,6 +3294,7 @@ def main(
                          if _eval_time_budgeted else 0.0)
     train_time_since_eval = 0.0
     last_eval_duration = None
+    _jsrl_eval_cycles = 0
     # Fixed training-time eval interval (seconds). When > 0 it takes precedence
     # over the time-fraction budget: eval fires after this many seconds of
     # TRAINING wall-clock (train_time_since_eval), giving a constant "eval every
@@ -3426,6 +3504,9 @@ def main(
         collect_start = time.time()
         collect_actor.run()
         collect_elapsed = time.time() - collect_start
+        if _jsrl_train_gate is not None:
+            for _sample, _advanced in _jsrl_train_gate.drain():
+                _jsrl_log_train_gate(train_step_before, _sample, _advanced)
 
         learner_start = time.time()
         loss_info = agent_learner.run(iterations=1)
@@ -3645,7 +3726,7 @@ def main(
             for name, value in timeout_counts.items():
                 tf.summary.scalar('timeouts/' + name, data=value, step=step)
             log_eval_metrics(step, metrics)
-            if _jsrl_curriculum is not None:
+            if _jsrl_curriculum is not None and _jsrl_train_gate is None:
                 _h = _jsrl_curriculum.guide_steps
                 if _h > 0:
                     _mix_ret, _ = _run_jsrl_eval(_h)
@@ -3669,12 +3750,30 @@ def main(
                       f"{_jsrl_curriculum.stages}"
                       f"{' ADVANCED -> guide_steps=' + str(_jsrl_curriculum.guide_steps) if _advanced else ''}",
                       flush=True)
+            elif (_jsrl_curriculum is not None
+                  and int(jsrl_eval_log_every_val or 0) > 0):
+                # Logging only: the train-episode gate decides stages, this
+                # keeps a deterministic guide+learner curve in 'jsrl_eval'.
+                _jsrl_eval_cycles += 1
+                _h = _jsrl_curriculum.guide_steps
+                if (_h > 0 and _jsrl_eval_cycles
+                        % int(jsrl_eval_log_every_val) == 0):
+                    _mix_ret, _mix_len = _run_jsrl_eval(_h)
+                    tf.summary.scalar('jsrl/mix_return', data=_mix_ret,
+                                      step=step)
+                    print(f"JSRL mix eval (logging only): train_step={step} "
+                          f"guide_steps={_h} mix_return={_mix_ret:.3f} "
+                          f"mix_length={_mix_len:.1f} "
+                          f"stage={_jsrl_curriculum.stage}/"
+                          f"{_jsrl_curriculum.stages}", flush=True)
             current_avg_return = metrics["AverageReturn"]
             avg_return_arr.append(current_avg_return)
             avg_return_arr = avg_return_arr[-100:]
             max_avg_return = max(current_avg_return, max_avg_return)
             returns.append([current_avg_return])
             is_new_max_avg = (current_avg_return + 1e-5) > max_avg_return
+            # The dashboard's runs list reads mean_reward, as the mjlab workers write it.
+            update_job(job_id, float(current_avg_return), "mean_reward")
 
             saved_checkpoint = False
             if step >= min_write_step and is_new_max_avg: # step % write_policy_interval == 0
@@ -5157,7 +5256,7 @@ def do_job(job, num_envs=1):
     #
     # We stamp started_at = NOW on every FRESH pickup, OVERWRITING any
     # pre-existing value. This is deliberate: some jobs arrive with a
-    # queue-time started_at already set (e.g. older MadScientist
+    # queue-time started_at already set (e.g. older SMART-E
     # orchestrator builds stamped it at creation, and you can see it on
     # never-run NOT_STARTED jobs whose started_at == create_date). If we
     # merely preserved that, Duration would measure time-since-QUEUED -
@@ -6414,7 +6513,10 @@ def move_all_jobs_data(id, skip_current_cleanup=False):
             f"survive into main()).",
             flush=True)
     else:
-        move_data(id, folders=["eval", "metrics", "train", "learner"])
+        # eval_curve.csv is appended to, so a stale one would prefix the
+        # new run's curve with the previous attempt's rows.
+        move_data(id, folders=["eval", "metrics", "train", "learner",
+                               "jsrl_eval", "eval_curve.csv"])
 
 
 def archive_eval_active_dir(job_id):
@@ -6612,7 +6714,8 @@ def move_data(job_id, folders=[""]):
             src = os.path.join("/tmp/active/", str(job_id), folder)
             dst = os.path.join("/tmp/jobsdata/", str(job_id), folder)
         print(f"moving {src} to {dst}")
-        if os.path.isdir(src):
+        if os.path.exists(src):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.isdir(dst):
                 print(f"  dst {dst} already exists from a previous run; replacing")
                 shutil.rmtree(dst)
@@ -7748,6 +7851,49 @@ def _publish_experiment_design_schema():
             f"built-in fallback): {e}", flush=True)
 
 
+def run_car_reward_test(test):
+    """100 random-action steps in Unity, rewarded by the reference design and
+    scored step for step by the candidate (see rl_agent/reward_tests.py)."""
+    import reward_parity
+    from reward_designs import install_on_course, load_reward_design
+    ref, cand = test.get("reference"), test["candidate"]
+    ref_funcs = load_reward_design(ref.get("name") or "reference", ref["code"]) if ref else {}
+    cand_funcs = load_reward_design(cand.get("name") or "candidate", cand["code"])
+    env = _register_train_env(make_env('ros-server-0:50051'))
+    record = []
+    try:
+        configure_env(env, job_id=f"reward_test:{test['_id']}")
+        install_on_course(env.course, ref_funcs, shadow_funcs=cand_funcs, record=record)
+        spec = env.action_spec()
+        rng = np.random.default_rng(0)
+        steps = int(test.get("steps") or 100)
+        env.reset()
+        while len(record) < steps:
+            env.step(rng.uniform(spec.minimum, spec.maximum, spec.shape).astype(spec.dtype))
+    finally:
+        close_train_envs()
+    record = record[:steps]
+    kinds = sorted({k for k, _, _ in record})
+    terms = {side: {k: [r[i] if r[0] == k else 0.0 for r in record] for k in kinds} for side, i in
+             (("ref", 1), ("cand", 2))}
+    result = reward_parity.compare([r[1] for r in record], [r[2] for r in record],
+                                   ref_terms=terms["ref"], cand_terms=terms["cand"])
+    return {"task_id": test.get("task_id") or os.environ.get("ROBOTAXI_COURSE_TYPE", "donut"),
+            "steps": steps, "num_envs": 1, "seed": 0, "actions": "uniform random over the action spec",
+            "reference": {"name": ref.get("name"), "version": ref.get("version")} if ref
+            else {"name": "course default rewards", "version": None},
+            "candidate": {"name": cand.get("name"), "version": cand.get("version")}, **result}
+
+
+def _drain_car_reward_tests():
+    import reward_tests
+    try:
+        while reward_tests.run_one(db, job_queue.DEFAULT_ROBOT, run_car_reward_test):
+            pass
+    except Exception as exc:  # noqa: BLE001
+        print(f"[reward-test] drain failed: {exc}", flush=True)
+
+
 def run_jobs_loop(num_envs=1):
     """Poll MongoDB for jobs and dispatch them indefinitely.
 
@@ -7769,7 +7915,15 @@ def run_jobs_loop(num_envs=1):
     # Not a seed: re-published every start so the dashboard's form
     # always matches this trainer's SCHEMA. See the docstring.
     _publish_experiment_design_schema()
+    try:
+        import robots_registry
+        n_robots = robots_registry.seed_robots(db)
+        print(f"robots_registry: seeded {n_robots} robot manifest(s)", flush=True)
+    except Exception as _e:
+        print(f"robots_registry: seed skipped ({_e})", flush=True)
     job_queue.start_heartbeat(db, job_queue.DEFAULT_ROBOT)
+    import reward_tests
+    reward_tests.requeue_interrupted(db, job_queue.DEFAULT_ROBOT)
     print(f"Polling for jobs (num_envs={num_envs})...")
     queue_paused_logged = False
     while True:
@@ -7788,6 +7942,7 @@ def run_jobs_loop(num_envs=1):
             print("Job queue RESUMED (global): picking up jobs.", flush=True)
             queue_paused_logged = False
 
+        _drain_car_reward_tests()
         jobs = get_jobs()
         for j in jobs:
             # Re-check before each job so a pause issued mid-cycle stops

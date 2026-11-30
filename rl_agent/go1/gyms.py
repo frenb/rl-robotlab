@@ -1,0 +1,12 @@
+"""Registers Unitree Go1's mjlab tasks as ``gyms`` documents (``go1:<task_id>``)."""
+import pathlib
+import sys
+
+_RL_AGENT = str(pathlib.Path(__file__).resolve().parents[1])
+if _RL_AGENT not in sys.path:
+    sys.path.insert(0, _RL_AGENT)
+
+from mjlab_core.gyms import TaskGyms  # noqa: E402
+
+TASK_PATTERN = r"-Unitree-Go1$"
+GYMS = TaskGyms("go1", "Unitree Go1", TASK_PATTERN)

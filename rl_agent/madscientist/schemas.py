@@ -1,4 +1,4 @@
-"""Pydantic schemas for the MadScientist Mongo collections.
+"""Pydantic schemas for SMART-E Mongo collections.
 
 These are the source of truth for what shapes the workers write + the
 dashboard reads. We use Pydantic v2 (not bare dicts) so:
@@ -329,7 +329,7 @@ class Proposal(BaseModel):
     updated_at: datetime.datetime
 
     # ---- Provenance ------------------------------------------------------
-    # git_sha + branch the MadScientist worker saw at draft time. The
+    # git_sha + branch the SMART-E worker saw at draft time. The
     # implementation may bump main between proposal and PR; this stamp
     # makes the proposal reproducible.
     git_sha_at_proposal: Optional[str] = None
@@ -401,7 +401,7 @@ class Proposal(BaseModel):
 class ResearchNote(BaseModel):
     """One row in db.research_notes.
 
-    Append-only. The MadScientist worker writes these as it reads papers
+    Append-only. The SMART-E worker writes these as it reads papers
     + inspects the codebase + observes past results. Acts as both the
     agent's working memory AND a potential future vector-store target
     for similarity-based retrieval ("what have we already seen about
@@ -410,7 +410,7 @@ class ResearchNote(BaseModel):
     model_config = ConfigDict(extra="allow", arbitrary_types_allowed=True)
 
     at: datetime.datetime
-    cycle_id: Any = Field(..., description="ObjectId grouping notes from same MadScientist cycle")
+    cycle_id: Any = Field(..., description="ObjectId grouping notes from same SMART-E cycle")
     source_type: Literal[
         "arxiv_abstract", "arxiv_full", "web_page",
         "codebase_observation", "results_observation", "user_message"

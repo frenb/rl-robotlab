@@ -34,7 +34,7 @@ using UnityEngine;
 ///
 /// Spike scope: difficulty is an Inspector field (no ROS/curriculum wiring
 /// yet). Once this proves drivable, Phase 2 adds the curriculum schedule +
-/// SCHEMA knobs and Phase 3 points the MadScientist researcher at it.
+/// SCHEMA knobs and Phase 3 points the SMART-E researcher at it.
 /// </summary>
 public class TrackGenerator : MonoBehaviour
 {

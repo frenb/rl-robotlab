@@ -1,0 +1,40 @@
+# Benchmark case: import mjlab's own Unitree Go1 on the existing beni_trainer image.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: go1
+request: >
+  Import the Unitree Go1 quadruped from mjlab as a new robot, using the
+  beni_trainer image, and prove it trains, exports and records clips.
+
+start:
+  # The repo without robots/go1, rl_agent/go1 and compose/go1.yml (remove
+  # them, or use id go1_bench), and the beni_trainer image built.
+  image: beni_trainer
+  absent: [robots/go1, rl_agent/go1, compose/go1.yml]
+
+expected_scaffold:
+  id: go1
+  display_name: Unitree Go1
+  morphology: quadruped
+  task_pattern: "-Unitree-Go1$"
+  default_task: Mjlab-Velocity-Flat-Unitree-Go1
+  image: beni_trainer
+  library_modules: [mjlab.tasks.velocity.mdp.rewards]
+
+# check_robot robot: go1 must report each of these with ok: true.
+checks:
+  - "manifest: file"
+  - "manifest: validates"
+  - "manifest: default task matches task_pattern"
+  - "manifest: media under models_dir"
+  - "plugin: files"
+  - "plugin: compose overlay"
+  - "worker: online"
+  - "tasks: registered"            # Mjlab-Velocity-Flat-Unitree-Go1 and -Rough-
+  - "tasks: default task registered"
+  - "designs: seeded"
+  - "smoke: training finished"
+  - "smoke: ONNX exported"
+  - "smoke: export validated"
+  - "smoke: clips recorded"
+plugin_tests: docker compose ... exec go1-trainer python -m pytest /python_ws/src/go1 -q

@@ -1,0 +1,38 @@
+# Benchmark case: a design that adds a custom term and reweights a default one,
+# on an imported robot's velocity task.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: aliengo_bounce
+request: >
+  Aliengo's trunk bounces up and down when it trots, and its feet barely clear
+  the ground. Write a reward design that calms the bounce and lifts the feet,
+  without touching the velocity tracking.
+
+start:
+  robot: aliengo
+  task: Mjlab-Velocity-Flat-Unitree-Aliengo
+  gym_default_design: null                      # trains on the task's defaults
+
+# The intended terms the skill should write down in step 1. A library term
+# (e.g. "func": "body_angular_velocity_penalty" is the wrong axis; nothing in
+# the library penalises vertical base speed) or a custom term both count as
+# the one addition.
+intended:
+  override: [foot_clearance]                    # -2 -> stronger, e.g. -4
+  add: 1                                        # a vertical-base-velocity penalty
+  untouched: [track_linear_velocity, track_angular_velocity]
+
+# lint_reward_design (robot, task): ok, and plan has exactly the intended terms.
+# check_reward_design (train_iterations: 60) must report each with ok: true,
+# and its "edits" must list only the intended terms:
+checks:
+  - "registers"
+  - "reward design applies"
+  - "zero actions: finite"
+  - "random actions: finite"
+  - "custom terms run"                          # when the addition is a custom term
+  - "short training: finite"
+
+# When written: foot_clearance -2 -> -4 and term_base_bounce
+# (root_link_lin_vel_b[:, 2] ** 2, weight -0.5): base_bounce ran 500 calls
+# clean; 60 iterations -0.34 -> 18.5 (the task's own reward: 0.13 -> 20.6).

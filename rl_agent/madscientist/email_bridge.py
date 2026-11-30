@@ -1,4 +1,4 @@
-"""MadScientist email bridge - outbound proposal notifications.
+"""SMART-E email bridge - outbound proposal notifications.
 
 When the Judge promotes a proposal to ``pending_user`` this worker emails
 the operator a fully-formatted summary of the proposal (hypothesis, judge
@@ -209,14 +209,14 @@ def render_proposal_email(
     dashboard_link = f"{base}/madscientist"
 
     # ---- subject ----
-    subject = f"[MadScientist] Review needed: {title}"
+    subject = f"[SMART-E] Review needed: {title}"
 
     # ---- plain-text body (fallback for non-HTML clients) ----
     tlines: List[str] = []
     tlines.append(f"NEW PROPOSAL AWAITING YOUR DECISION")
     tlines.append("=" * 60)
     tlines.append(f"Title: {title}")
-    tlines.append(f"Judge verdict: {verdict}{norm_txt}")
+    tlines.append(f"JUDG-E verdict: {verdict}{norm_txt}")
     tlines.append("")
     tlines.append("Hypothesis:")
     tlines.append(f"  {hypothesis}")
@@ -226,7 +226,7 @@ def render_proposal_email(
         tlines.append(f"  {motivation}")
     if scores:
         tlines.append("")
-        tlines.append("Judge scores (0-5):")
+        tlines.append("JUDG-E scores (0-5):")
         for ax in sorted(scores.keys()):
             tlines.append(f"  {ax.replace('_', ' ')}: {scores[ax]}/5")
     if concerns:
@@ -388,7 +388,7 @@ def render_proposal_email(
 <tr><td align="center">
 <table cellpadding="0" cellspacing="0" width="640" style="max-width:640px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0">
   <tr><td style="padding:20px 24px;background:#0f172a">
-    <div style="{sans};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#818cf8;font-weight:700">MadScientist &middot; proposal awaiting your decision</div>
+    <div style="{sans};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#818cf8;font-weight:700">SMART-E &middot; proposal awaiting your decision</div>
     <div style="{sans};font-size:19px;font-weight:700;color:#f8fafc;margin-top:6px">{_esc(title)}</div>
     <div style="margin-top:10px">
       <span style="display:inline-block;{sans};font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;background:{vbg};color:{vfg};padding:4px 10px;border-radius:999px">{_esc(verdict.replace("_", " "))}{_esc(norm_txt)}</span>
@@ -398,7 +398,7 @@ def render_proposal_email(
     <table cellpadding="0" cellspacing="0" width="100%">
       {section("Hypothesis", f'<div>{_esc(hypothesis)}</div>')}
       {section("Motivation", f'<div style="color:#475569">{_esc(motivation)}</div>') if motivation else ""}
-      {section("Judge scores", scores_html) if scores_html else ""}
+      {section("JUDG-E scores", scores_html) if scores_html else ""}
       {section("Strengths", bullet_list(strengths, "#047857")) if strengths else ""}
       {section("Concerns", bullet_list(concerns, "#b45309")) if concerns else ""}
       {section("Experiment arms", arms_html + f'<div style="margin-top:6px;font-size:12px;color:#64748b">Sizing: {_esc(n_seeds)} seeds &times; {_esc(n_iters)} iters{wall_txt}</div>')}

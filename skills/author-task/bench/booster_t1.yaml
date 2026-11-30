@@ -1,0 +1,57 @@
+# Benchmark case: write velocity tasks for Booster T1, a model-only humanoid
+# (Menagerie MJCF; Booster's own training code is Isaac Gym, not mjlab).
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: booster_t1
+request: >
+  Booster T1 only has a MuJoCo model. Write it a velocity-tracking task we can
+  train, and prove it holds up, stays finite and learns.
+
+start:
+  image: beni_trainer
+  absent: [rl_agent/booster_t1]
+
+expected_fetch:
+  repo: google-deepmind/mujoco_menagerie
+  ref: eea4c7431b63da8278b0ff31638e0b0e941cec0e
+  folder: booster_t1
+  license: booster_t1/LICENSE                    # Apache-2.0; 8.4 MB of meshes
+
+expected_scaffold:
+  id: booster_t1
+  task_name: Booster-T1
+  template: humanoid_velocity
+  xml: t1.xml
+  base_body: Trunk
+  torso_body: Trunk
+  imu_site: imu                                  # the model's own
+  feet: {left_foot: left_foot_link, right_foot: right_foot_link}   # one box each
+  actuator_groups:                               # effort: MJCF position forcerange
+    - {joints: [AAHead_yaw, Head_pitch], effort_limit: 7, armature: 0.005}
+    - {joints: [".*_Shoulder_Pitch", ".*_Shoulder_Roll", ".*_Elbow_Pitch", ".*_Elbow_Yaw"], effort_limit: 18, armature: 0.005}
+    - {joints: [Waist, ".*_Hip_Roll", ".*_Hip_Yaw"], effort_limit: 30, armature: 0.005}
+    - {joints: [".*_Hip_Pitch"], effort_limit: 45, armature: 0.005}
+    - {joints: [".*_Knee_Pitch"], effort_limit: 60, armature: 0.005}
+    - {joints: [".*_Ankle_Pitch"], effort_limit: 20, armature: 0.005}
+    - {joints: [".*_Ankle_Roll"], effort_limit: 15, armature: 0.005}
+  # armature 0.005 is the MJCF joint default (no rotor data); natural_hz 20
+  # gives kp ~79 N·m/rad, near the MJCF's own kp 75. At 10 Hz (kp ~20) it
+  # crumples.
+  natural_hz: 20
+  default_pose:                                  # the MJCF "home" keyframe
+    {Left_Shoulder_Roll: -1.4, Right_Shoulder_Roll: 1.4, Left_Elbow_Yaw: -0.4, Right_Elbow_Yaw: 0.4,
+     ".*_Hip_Pitch": -0.2, ".*_Knee_Pitch": 0.4, ".*_Ankle_Pitch": -0.2}
+  pose_std_walking:                              # mjlab's G1 values by joint kind
+    {".*_Hip_Pitch": 0.3, ".*_Hip_Roll": 0.15, ".*_Hip_Yaw": 0.15, ".*_Knee_Pitch": 0.35,
+     ".*_Ankle_Pitch": 0.25, ".*_Ankle_Roll": 0.1, Waist: 0.2, ".*_Shoulder_.*": 0.15,
+     ".*_Elbow_.*": 0.15, "AAHead_yaw|Head_pitch": 0.1}
+
+# check_task robot: booster_t1 must report each of these with ok: true, for
+# both Mjlab-Velocity-Flat-Booster-T1 and Mjlab-Velocity-Rough-Booster-T1:
+checks:
+  - "registers"
+  - "zero actions: finite"
+  - "zero actions: holds up"                     # 2.0 s median when written
+  - "random actions: finite"
+# and with train_iterations: 60 on the flat task (-3.6 -> -1.0 when written):
+  - "short training: reward rises"

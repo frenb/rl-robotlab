@@ -1,4 +1,4 @@
-"""End-to-end Pydantic + Mongo smoke test for the MadScientist schemas.
+"""End-to-end Pydantic + Mongo smoke test for the SMART-E schemas.
 
 What this tests:
   1. Build a realistic synthetic Proposal via Pydantic - confirms the
@@ -178,7 +178,7 @@ def _print_check(label: str, passed: bool, detail: str = ""):
 
 def main() -> int:
     print("=" * 64, flush=True)
-    print("MadScientist smoke test - Pydantic + Mongo + pre-rubric checks", flush=True)
+    print("SMART-E smoke test - Pydantic + Mongo + pre-rubric checks", flush=True)
     print("=" * 64, flush=True)
 
     failures: list[str] = []

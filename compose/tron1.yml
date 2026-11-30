@@ -1,0 +1,60 @@
+# LimX TRON1 overlay: adds the tron1-trainer service, which runs the tron1
+# job worker (rl_agent/tron1/worker.py) and claims robot="tron1" jobs from
+# the shared queue. Written by the import-robot skill. Opt-in:
+#
+#   docker compose -f docker-compose.yml -f compose/scale.yml -f compose/tron1.yml up -d tron1-trainer
+#
+# Checkpoints land in ../saved_models/tron1/rsl_rl/<experiment>/<run>/ and
+# per-job logs in ../saved_models/tron1/jobs/.
+
+services:
+  tron1-trainer:
+    image: ${IMAGE_PREFIX:-}beni_trainer:latest
+    restart: unless-stopped
+    command: python -u /python_ws/src/tron1/worker.py
+    working_dir: /tron1_rl
+    stop_grace_period: 60s
+    environment:
+      - ROBOT_TYPE=tron1
+      - DATABASE_NAME=robotaxi
+      - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
+      - MJLAB_REGISTER=tron1.tasks
+      - WANDB_MODE=disabled
+      - GALLIUM_DRIVER=d3d12
+      - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+      - type: bind
+        source: ../saved_models/tron1
+        target: /tron1_rl/logs
+      - type: bind
+        source: ./rl_agent
+        target: /python_ws/src
+      - type: bind
+        source: ./robots
+        target: /robots
+        read_only: true
+      - type: volume
+        source: tmpdata
+        target: /shared_tmp
+      - type: volume
+        source: tron1_warp_cache
+        target: /root/.cache/warp
+    shm_size: 8gb
+
+volumes:
+  tron1_warp_cache:

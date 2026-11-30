@@ -247,7 +247,7 @@ One folder, two names, and conflating them breaks the trainer:
 | Container | `/tfrecords` | **every line of Python** |
 
 `sim-controller` is the only service that mounts the volume — the
-dashboard and Mad Scientist never touch it, they pass job ids around
+dashboard and SMART-E never touch it, they pass job ids around
 instead.
 
 The Python side is hardcoded to the **container** path on purpose:

@@ -1,4 +1,4 @@
-"""Run the MadScientist test files one at a time against a fresh database.
+"""Run the SMART-E test files one at a time against a fresh database.
 
 The tests share the ``robotaxi`` database and some enforce per-day quotas
 (e.g. max proposals per day), so running them in a single process lets one
@@ -39,7 +39,7 @@ def main() -> int:
     if failed:
         print(f"FAILED: {', '.join(failed)}")
         return 1
-    print("All MadScientist test files passed.")
+    print("All SMART-E test files passed.")
     return 0
 
 

@@ -1,4 +1,4 @@
-# Python deps for the MadScientist agent container.
+# Python deps for the SMART-E agent container.
 #
 # Tight pinning so a future pip-index outage or major-version bump (e.g.,
 # pydantic v2 -> v3) doesn't break the container at the worst possible
@@ -18,7 +18,7 @@ pymongo~=4.7
 # for proposal / research_note / judge_rubric_history shapes.
 pydantic~=2.7
 
-# Anthropic SDK - Claude calls for the MadScientist researcher + Judge.
+# Anthropic SDK - Claude calls for SMART-E (researcher) and JUDG-E (judge).
 anthropic~=0.39
 
 # arXiv API client - paper metadata + abstracts. The researcher uses this

@@ -94,6 +94,33 @@ def test_override_removes_only_curricula_scheduling_what_it_sets():
     assert plan["removed_curricula"] == []
 
 
+def test_restating_current_values_keeps_curricula():
+    cfg, plan = apply('TERMS = {"upright": {"weight": 2.0, "params": {"std": 0.2}}}')
+    assert plan["removed_curricula"] == []
+    assert cfg == env_cfg()
+
+
+def test_overriding_params_keeps_unresolved_entity_defaults():
+    cfg = env_cfg()
+    cfg.rewards["upright"].params.pop("asset_cfg")
+    cfg, _ = apply('TERMS = {"upright": {"params": {"std": 0.2}}}', cfg)
+    assert "asset_cfg" not in cfg.rewards["upright"].params
+    cfg, _ = apply('TERMS = {"upright": {"params": {"asset_cfg": {"joint_names": ["knee"]}}}}', cfg)
+    assert cfg.rewards["upright"].params["asset_cfg"] == EntityCfg("robot", ["knee"])
+
+
+def test_exact_design_drops_unlisted_defaults():
+    cfg, plan = apply('EXACT = True\nTERMS = {"upright": {"weight": 2.0}, "foot_slip": {"weight": -0.1}}')
+    assert plan["drop"] == ["head_pose_bias"]
+    assert set(k for k, v in cfg.rewards.items() if v is not None) == {"upright", "foot_slip"}
+    assert plan["removed_curricula"] == ["bias_ramp"]
+
+
+def test_exact_must_be_a_bool():
+    with pytest.raises(RewardDesignError, match="EXACT"):
+        reward_design.compile_design("t", 'EXACT = 1\nTERMS = {}')
+
+
 def test_override_weight_and_params_keeps_other_params():
     cfg, plan = apply('TERMS = {"upright": {"weight": 3, "params": {"std": 0.5}}}')
     term = cfg.rewards["upright"]
@@ -177,6 +204,14 @@ def test_lint_never_raises_and_checks_references():
     assert not reward_design.lint("TERMS = {")["ok"]
     assert not reward_design.lint(
         "TERMS = {'x': {'func': 'nope', 'weight': 1}}", ["upright"], ["joint_vel_l2"])["ok"]
+
+
+def test_lint_plan_lists_changed_terms():
+    code = ("TERMS = {'upright': {'weight': 2}, 'pose': None,"
+            " 'calm': {'func': 'joint_vel_l2', 'weight': -0.1}}")
+    result = reward_design.lint(code, ["upright", "pose", "air_time"], ["joint_vel_l2"])
+    assert result["plan"] == {"drop": ["pose"], "override": ["upright"], "add": ["calm"]}
+    assert "plan" not in reward_design.lint(code)
 
 
 # --- runtime: needs torch ------------------------------------------------------

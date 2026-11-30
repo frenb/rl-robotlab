@@ -15,7 +15,7 @@ delegates the code edits to a Cursor cloud agent via the official
   6. Returns (status, pr_url, agent_id, run_id).
 
 Streams progress events into proposal.implementation_log so the
-dashboard's Mad Scientist Lab tab can tail them.
+dashboard's SMART-E Lab tab can tail them.
 
 This module guards the cursor-sdk import behind a lazy try/except so
 the rest of the system runs cleanly even without the package installed.
@@ -49,7 +49,7 @@ CURSOR_AGENT_MODEL = os.environ.get(
 # Defaults match this codebase's public origin; override for forks /
 # private repos via the env var.
 CURSOR_TARGET_REPO = os.environ.get(
-    "CURSOR_TARGET_REPO", "frenb/rl-roboracer")
+    "CURSOR_TARGET_REPO", "frenb/rl-robotlab")
 
 # Branch base name (the rest is appended per proposal). Cursor agents
 # create branches with this prefix off main.
@@ -93,7 +93,7 @@ def _import_cursor_sdk():
 # ---- Implementation prompt builder ---------------------------------------
 
 
-_IMPLEMENTATION_PROMPT_TEMPLATE = """You are implementing experiment-design SCHEMA additions for the rl-roboracer codebase, on behalf of the MadScientist autonomous research agent.
+_IMPLEMENTATION_PROMPT_TEMPLATE = """You are implementing experiment-design SCHEMA additions for the rl-robotlab codebase, on behalf of SMART-E autonomous research agent.
 
 Proposal ID: {proposal_id}
 Proposal title: {title}
@@ -152,7 +152,7 @@ YOUR JOB (in this exact order):
        - cite this proposal id
        - list the new SCHEMA fields
        - briefly describe the training-loop behavior changes (if any)
-       - note that MadScientist's Outcome Ingester will queue training
+       - note that SMART-E's Outcome Ingester will queue training
          jobs against the new fields once the PR is merged
 
 PROPOSAL CONTEXT (for understanding the motivation):

@@ -1,4 +1,4 @@
-"""MadScientist - autonomous experiment-proposal + implementation agent.
+"""SMART-E - autonomous experiment-proposal + implementation agent.
 
 Three workers, all in this package, each backed by the `proposals` MongoDB
 collection (see schemas.py):

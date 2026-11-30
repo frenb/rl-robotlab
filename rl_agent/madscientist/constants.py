@@ -1,4 +1,4 @@
-"""Constants for the MadScientist agent system.
+"""Constants for the SMART-E agent system.
 
 Status enum + collection names + default configuration knobs. Imported by
 schemas, seed, the worker stubs, and (later) the dashboard server route

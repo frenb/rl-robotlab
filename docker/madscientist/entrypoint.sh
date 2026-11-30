@@ -1,5 +1,5 @@
 #!/bin/bash
-# MadScientist container entrypoint.
+# SMART-E container entrypoint.
 #
 # Two phases:
 #   1. ALWAYS: run rl_agent/madscientist/seed.py to ensure the Mongo

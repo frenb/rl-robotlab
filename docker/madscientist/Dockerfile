@@ -1,4 +1,4 @@
-# MadScientist agent container.
+# SMART-E agent container.
 #
 # Hosts the four worker scripts under rl_agent/madscientist/:
 #   * researcher.py - drafts proposals from new papers (Phase 1)

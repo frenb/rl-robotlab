@@ -1,0 +1,3 @@
+https://github.com/google-deepmind/mujoco_menagerie/tree/eea4c7431b63da8278b0ff31638e0b0e941cec0e/kuka_iiwa_14
+license: kuka_iiwa_14/LICENSE
+fetched: 2026-11-24T09:16:29.834Z

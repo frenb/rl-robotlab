@@ -308,7 +308,7 @@ def load_reward_design(name, code, *, penalty_reward=-1.0):
     return out
 
 
-def install_on_course(course, design_funcs, *, penalty_reward=-1.0):
+def install_on_course(course, design_funcs, *, penalty_reward=-1.0, shadow_funcs=None, record=None):
     """Monkey-patch a course's scalar reward methods with user functions.
 
     For each scalar method the user defined, we install a thin wrapper
@@ -325,6 +325,11 @@ def install_on_course(course, design_funcs, *, penalty_reward=-1.0):
       course: An instance of a ``BaseCourse`` subclass.
       design_funcs: Dict returned by ``load_reward_design``.
       penalty_reward: Forwarded to ``_safe_call`` for runtime errors.
+      shadow_funcs: A second design (reward tests). The course still
+        rewards with ``design_funcs``; every call also scores the same
+        arguments with the shadow and appends ``(kind, reward, shadow)``
+        to ``record``. All three methods are wrapped, a missing function
+        on either side counting as the course default.
 
     Returns:
       A handle the caller can store on the env for diagnostics
@@ -347,6 +352,12 @@ def install_on_course(course, design_funcs, *, penalty_reward=-1.0):
     }
     for user_name, underlying_name in name_to_underlying.items():
         user_fn = design_funcs.get(user_name)
+        if shadow_funcs is not None:
+            setattr(course, underlying_name, _shadow_wrapper(
+                course, underlying_name, user_name, user_fn, shadow_funcs.get(user_name),
+                defaults, proxy, penalty_reward, record))
+            installed.append(user_name)
+            continue
         if user_fn is None:
             continue
 
@@ -391,6 +402,24 @@ def install_on_course(course, design_funcs, *, penalty_reward=-1.0):
         installed.append(user_name)
 
     return {"installed": installed, "penalty_reward": penalty_reward}
+
+
+def _shadow_wrapper(course, underlying_name, kind, user_fn, shadow_fn, defaults, proxy,
+                    penalty_reward, record):
+    default_fn = getattr(type(course), underlying_name)
+
+    def score(fn, default_value, args):
+        if fn is None:
+            return float(default_value)
+        return _safe_call(fn, kind, default_value, penalty_reward, *args,
+                          defaults=defaults, course=proxy)
+
+    def wrapper(self, *args):
+        default_value = default_fn(self, *args)
+        reward = score(user_fn, default_value, args)
+        record.append((kind, reward, score(shadow_fn, default_value, args)))
+        return reward
+    return wrapper.__get__(course)
 
 
 def lint_reward_design_code(code):

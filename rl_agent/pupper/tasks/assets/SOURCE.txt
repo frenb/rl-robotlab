@@ -1,0 +1,3 @@
+https://github.com/cs123-stanford/pupper-mjlab/tree/main/src/mjlab/asset_zoo/robots/pupper_v3
+license: LICENSE
+fetched: 2026-11-26T18:05:24.983Z

@@ -1,8 +1,9 @@
-# The Mad Scientist
+# SMART-E
 
-The **Mad Scientist** (`rl_agent/madscientist/`) is an opt-in autonomous
-RL-research agent: it reads recent arXiv papers + the codebase, drafts
-experiment **proposals**, LLM-judges them against a rubric, emails you for
+**SMART-E** (`rl_agent/madscientist/`, formerly the Mad Scientist) is an
+opt-in autonomous RL-research agent: it reads recent arXiv papers + the
+codebase, drafts experiment **proposals**, has its judge, **JUDG-E**, score
+them against a rubric, emails you for
 approval, then queues the approved experiments as TRAIN jobs and tallies the
 results back into the proposal. It runs as a **separate Docker container**
 (`docker/madscientist/`, compose service `madscientist`), shares MongoDB with the
@@ -97,9 +98,10 @@ flipping the proposal to `done`.
 enabled), `BUDGET_USD_PER_MONTH`, `MAX_PROPOSALS_PER_DAY`, `MAX_QUEUED_JOBS`,
 `MAX_JOBS_PER_PROPOSAL`, `MADSCIENTIST_TOKEN_SECRET` (must match the dashboard
 service), `DASHBOARD_PUBLIC_URL`, `SMTP_*` / `NOTIFICATION_EMAIL`, and
-`CURSOR_API_KEY` / `CURSOR_TARGET_REPO` for the codegen path. Dashboard tab:
-`/madscientist` (`dashboard/madscientist.html`); API under
-`/madscientist/*` in `server.ts`.
+`CURSOR_API_KEY` / `CURSOR_TARGET_REPO` for the codegen path. Dashboard page:
+`/app/lab` (`dashboard/app/src/pages/LabPage.tsx`); API under `/api/v1/lab`
+(`dashboard/src/api/lab.ts`), with the classic `/madscientist/*` routes kept
+for the email magic links.
 
 **Known limitations / gotchas:**
 

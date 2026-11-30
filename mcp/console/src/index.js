@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MCP server for the rl-roboracer console: everything the dashboard tabs do,
+// MCP server for the rl-robotlab console: everything the dashboard tabs do,
 // over the dashboard's HTTP API, plus publishing gym builds to GitHub releases.
 
 import path from 'node:path';
@@ -15,23 +15,39 @@ import * as madscientist from './tools/madscientist.js';
 import * as releases from './tools/releases.js';
 import * as weakness from './tools/weakness.js';
 import * as unity from './tools/unity.js';
+import * as curricula from './tools/curricula.js';
+import * as media from './tools/media.js';
+import * as experiments from './tools/experiments.js';
+import * as robots from './tools/robots.js';
+import * as tasks from './tools/tasks.js';
+import * as services from './tools/services.js';
+import * as dashboard from './tools/dashboard.js';
 
 export function createServer() {
   const server = new McpServer(
     { name: 'roboracer-console', version: '0.1.0' },
     {
-      instructions: `Operates the rl-roboracer training console at ${BASE_URL}: job queue, models, leaderboard and analysis, `
-        + 'reward and experiment designs, gyms, demos, the MadScientist research agent, gym GitHub releases, and the '
+      instructions: `Operates the rl-robotlab training console at ${BASE_URL}: job queue, models, leaderboard and analysis, `
+        + 'reward and experiment designs, gyms, demos, the SMART-E research agent, gym GitHub releases, and the '
         + 'Unity car clients on this host. Two robots share the queue: roboracer (car, Unity + SAC; the default) and '
         + 'microduck (mjlab + PPO, run by the duck worker). Jobs, models, gyms, reward and experiment designs and logs take '
         + 'a robot argument; the weakness map, demos, releases and Unity tools are roboracer only. '
         + 'Ids may be given in full or as the last 8 characters the dashboard shows; designs and gyms also by name. '
+        + 'Curricula chain training stages as jobs (one TRAIN job per stage, gated by an EVAL job); see '
+        + 'get_curriculum_capabilities for which robots support them. '
+        + 'Experiments (create_experiment) compare a control with arms over several seeds at idle priority and '
+        + 'propose, apply or reject the change on a confidence interval. '
+        + 'Importing a new robot follows skills/import-robot/SKILL.md: scaffold_robot, check_robot, start_robot_smoke. '
+        + 'When a stack service is stale or stuck, check it with list_services and tail_service_log and restart it with '
+        + 'restart_services rather than asking the user to run docker commands. '
         + 'Creating training jobs: pass only the settings the user gave. create_job answers needs_decision when the expert '
         + 'demos, iterations, reward design or experiment design are open or ambiguous; ask the user those questions, '
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity]) group.register(server);
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard]) {
+    group.register(server);
+  }
   return server;
 }
 
