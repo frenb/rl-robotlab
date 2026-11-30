@@ -88,7 +88,7 @@ export function register(server) {
 
   defineTool(server, 'create_curriculum', {
     title: 'Create curriculum',
-    description: 'Create a curriculum: ordered stages that each run as one TRAIN job, the next starting from the previous '
+    description: 'Create a curriculum (see skills/develop-curriculum/SKILL.md): ordered stages that each run as one TRAIN job, the next starting from the previous '
       + 'stage\'s checkpoint. A stage leaves out what it inherits (gym, designs, budget, settings). A gated stage is '
       + 'evaluated after training and must meet its gate to pass. Validated before saving; dry_run only validates and '
       + 'returns the resolved stages.',

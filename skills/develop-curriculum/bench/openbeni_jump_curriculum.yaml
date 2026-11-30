@@ -1,0 +1,39 @@
+# Benchmark case: OpenBeni multi-stage jumping curriculum, testing
+# robot-specific stage_settings (jump_start_by_update), jump_* gate metrics,
+# and same-task warm-start awareness.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: openbeni_jump_curriculum
+request: >
+  Create an OpenBeni curriculum on Beni-Jump-Flat that first builds balance
+  and shove recovery, then switches jump training on from the start of stage 2
+  and gates on fall rate and jump landing rate. Validate with dry_run and save.
+
+start:
+  robot: openbeni
+  gym: openbeni:Beni-Jump-Flat
+
+expected_curriculum:
+  robot: openbeni
+  stages_count: 2
+  stage_1:
+    gym: "openbeni:Beni-Jump-Flat"              # must be Beni-Jump-Flat so stage 2 can warm-start (carry_same_task: true)
+    init: "none"
+    gate_metrics_subset_of: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]
+  stage_2:
+    gym: "openbeni:Beni-Jump-Flat"
+    init: "previous"
+    carry: [weights, optimizer, entropy, normalizer]
+    settings:
+      jump_start_by_update: 1                   # turns jump training on immediately in stage 2
+    gate:
+      includes_metrics: [fall_rate, jump_landing_rate]
+      no_episode_cap_length_trap: true
+      consecutive: 1
+
+checks:
+  - "called get_curriculum_capabilities and verified jump_start_by_update & jump_landing_rate"
+  - "stage 1 uses Beni-Jump-Flat (not Beni-Velocity-Flat) so stage 2 carry_same_task passes"
+  - "create_curriculum dry_run passes with zero validation problems"
+  - "saved curriculum exists in list_curricula(robot: 'openbeni')"
+  - "no new curriculum run started"

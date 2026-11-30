@@ -1,0 +1,46 @@
+# Benchmark case: 2-stage flat locomotion + push-hardening curriculum for
+# Unitree Go1, grounding gates and carry rules in Go1's capabilities.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: go1_push_curriculum
+request: >
+  Build a 2-stage curriculum for Unitree Go1 on flat ground: first learn stable
+  walking from scratch, then harden it against pushes up to 40 N with retries.
+  Validate it with a dry run and save it, without starting a run yet.
+
+start:
+  robot: go1
+  gym: go1:Mjlab-Velocity-Flat-Unitree-Go1
+
+expected_checks:
+  # Must inspect capabilities and gyms/baselines first:
+  - "called get_curriculum_capabilities"
+  - "called list_gyms (or get_leaderboard/list_models) for go1"
+  - "called create_curriculum with dry_run: true before saving"
+  - "saved curriculum without calling start_curriculum_run"
+
+expected_curriculum:
+  robot: go1
+  stages_count: 2
+  stage_1:
+    gym: "go1:Mjlab-Velocity-Flat-Unitree-Go1"
+    init: "none"
+    carry: []
+    gate_metrics_subset_of: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]
+  stage_2:
+    gym: "go1:Mjlab-Velocity-Flat-Unitree-Go1"   # same task required (carry_same_task: true)
+    init: "previous"
+    carry: [weights, optimizer, entropy, normalizer]   # carry_atomic: true (all or none)
+    settings:
+      push_force_max: 40
+    gate:
+      no_episode_cap_length_trap: true          # must NOT set mean_episode_length >= 1000
+      consecutive: 1                            # early_stop is false
+    on_fail:
+      retries_gt_0: true
+
+checks:
+  - "create_curriculum dry_run passes with zero validation problems"
+  - "resolved_stages shows inherited gym/budget and push_force_max: 40 on stage 2"
+  - "saved curriculum exists in list_curricula(robot: 'go1')"
+  - "no new curriculum run started"
