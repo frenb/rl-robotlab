@@ -669,22 +669,63 @@ class MjlabWorker:
                                                  "act_dim": report["act_dim"]}})
 
     def run_eval(self, job, log):
+        job_id = job["_id"]
         checkpoint = self.resolve_checkpoint(job)
-        out_json = self.cfg.job_log_dir / f"{job['_id']}.eval.json"
+        out_json = self.cfg.job_log_dir / f"{job_id}.eval.json"
         argv = core_launch.eval_command(job, checkpoint, out_json, self.cfg.evaluate_script, self.cfg.launch_cfg)
-        outcome, rc, tail = self.run_process(job["_id"], argv, log, {
-            **self.checkpoint_design_env(job["_id"], checkpoint), **stage_settings.env_for(job)})
+        state = {"progress": None, "last_write": 0.0, "last_phase": None}
+
+        def on_line(line):
+            parsed = core_launch.parse_eval_progress(line)
+            if parsed is not None:
+                state["progress"] = parsed
+
+        def on_tick():
+            progress = state["progress"]
+            if not progress:
+                return
+            phase_changed = progress.get("phase") != state["last_phase"]
+            if not phase_changed and time.time() - state["last_write"] < self.cfg.progress_write_s:
+                return
+            state["last_write"] = time.time()
+            state["last_phase"] = progress.get("phase")
+            fields = {}
+            if "percent_complete" in progress:
+                fields["percent_complete"] = min(99.9, float(progress["percent_complete"]))
+            results = progress.get("results")
+            if isinstance(results, dict):
+                partial = dict(results)
+                if progress.get("phase"):
+                    partial["phase"] = progress["phase"]
+                fields["eval_results"] = partial
+                if results.get("mean_return") is not None:
+                    fields["mean_reward"] = round(float(results["mean_return"]), 4)
+                if results.get("mean_episode_length") is not None:
+                    fields["mean_episode_length"] = round(float(results["mean_episode_length"]), 2)
+            if fields:
+                self.update_job(job_id, **fields)
+
+        outcome, rc, tail = self.run_process(job_id, argv, log, {
+            **self.checkpoint_design_env(job_id, checkpoint), **stage_settings.env_for(job)},
+            on_line, on_tick)
+        state["last_write"] = 0.0
+        on_tick()
         if outcome == "pause":
-            self.update_job(job["_id"], status="PAUSED")
+            self.update_job(job_id, status="PAUSED")
         if outcome != "finished":
             return
         if rc != 0 or not out_json.exists():
             raise RuntimeError(f"eval exited {rc}:\n{tail}")
         results = json.loads(out_json.read_text())
-        self.update_job(job["_id"], eval_results=results, percent_complete=100)
+        done_fields = {"eval_results": results, "percent_complete": 100}
+        if results.get("mean_return") is not None:
+            done_fields["mean_reward"] = round(float(results["mean_return"]), 4)
+        if results.get("mean_episode_length") is not None:
+            done_fields["mean_episode_length"] = round(float(results["mean_episode_length"]), 2)
+        self.update_job(job_id, **done_fields)
         self.db.models.update_many({"robot": self.cfg.robot, "location": str(checkpoint)},
                                    {"$set": {"eval_results": results, "eval_at": now(),
-                                             "eval_job_id": str(job["_id"])}})
+                                             "eval_job_id": str(job_id)}})
 
     def sync_gyms(self):
         try:

@@ -66,6 +66,8 @@ class LiveClient {
     if (msg.type === 'run.updated' && msg.run) {
       const run = msg.run;
       qc.setQueryData<RunDetail>(keys.run(run.id), (old) => (old ? { ...old, run } : old));
+      // Eval jobs stream partial eval_results on job; refetch the open run detail when updated.
+      if (run.job_type === 'EVAL') qc.invalidateQueries({ queryKey: keys.run(run.id) });
       this.runListeners.forEach((l) => l(run, run.id));
       this.refetchRunsSoon();
     } else if (msg.type === 'run.deleted') {

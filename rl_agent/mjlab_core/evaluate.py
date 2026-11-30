@@ -51,8 +51,27 @@ def summarize(done_returns, done_lengths, falls, timeouts, running):
     }
 
 
+EVAL_PROGRESS_PREFIX = "EVAL_PROGRESS "
+
+
+def _rollout_payload(task_id, checkpoint, num_envs, steps, episode_steps, fallen_probability,
+                     settings, dt, done_returns, done_lengths, falls, timeouts, started_at):
+    return {
+        "task_id": task_id,
+        "checkpoint": str(checkpoint),
+        "num_envs": num_envs,
+        "steps": steps,
+        "episode_steps": episode_steps or None,
+        "fallen_probability": fallen_probability,
+        "stage_settings": settings or None,
+        "control_dt": float(dt) if dt is not None else None,
+        **summarize(done_returns, done_lengths, falls, timeouts, num_envs),
+        "wall_seconds": round(time.time() - started_at, 1),
+    }
+
+
 def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), fallen_probability=None,
-             extra_metrics=None):
+             extra_metrics=None, on_progress=None, progress_interval_s=3.0):
     """``extra_metrics(env_cfg, runner, device) -> dict`` adds robot-specific
     metrics (e.g. OpenBeni's jump trials) from the loaded checkpoint."""
     for mod in register_modules:
@@ -79,9 +98,12 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
     done_returns, done_lengths = [], []
     falls = timeouts = 0
     start = time.time()
+    last_emit = start
+    rollout_pct_cap = 50.0 if extra_metrics is not None else 100.0
+    dt = getattr(env.unwrapped, "step_dt", None)
     obs, _ = env.reset()
     with torch.inference_mode():
-        for _ in range(steps):
+        for step in range(1, steps + 1):
             obs, rew, dones, extras = env.step(policy(obs))
             returns += rew
             lengths += 1
@@ -97,22 +119,26 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
                 done_lengths += lengths[done].tolist()
                 returns[done] = 0
                 lengths[done] = 0
-    dt = getattr(env.unwrapped, "step_dt", None)
+            now_t = time.time()
+            if on_progress is not None and (step == steps or now_t - last_emit >= progress_interval_s):
+                last_emit = now_t
+                on_progress({
+                    "phase": "extra_metrics" if (step == steps and extra_metrics is not None) else "rollout",
+                    "step": step,
+                    "steps": steps,
+                    "percent_complete": round(rollout_pct_cap * step / steps, 1),
+                    "results": _rollout_payload(
+                        task_id, checkpoint, num_envs, steps, episode_steps, fallen_probability,
+                        settings, dt, done_returns, done_lengths, falls, timeouts, start),
+                })
     extra = extra_metrics(env_cfg, runner, device) if extra_metrics else {}
     env.close()
 
     return {
-        "task_id": task_id,
-        "checkpoint": str(checkpoint),
-        "num_envs": num_envs,
-        "steps": steps,
-        "episode_steps": episode_steps or None,
-        "fallen_probability": fallen_probability,
-        "stage_settings": settings or None,
-        "control_dt": float(dt) if dt is not None else None,
-        **summarize(done_returns, done_lengths, falls, timeouts, num_envs),
+        **_rollout_payload(
+            task_id, checkpoint, num_envs, steps, episode_steps, fallen_probability,
+            settings, dt, done_returns, done_lengths, falls, timeouts, start),
         **extra,
-        "wall_seconds": round(time.time() - start, 1),
     }
 
 
@@ -129,9 +155,13 @@ def main(register_modules=(), extra_metrics=None):
     parser.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--register", nargs="*", default=list(register_modules))
     args = parser.parse_args()
+
+    def _emit_progress(payload):
+        print(f"{EVAL_PROGRESS_PREFIX}{json.dumps(payload)}", flush=True)
+
     result = evaluate(args.task_id, args.checkpoint, args.num_envs, args.steps, args.device,
                       register_modules=args.register, fallen_probability=args.fallen_probability,
-                      extra_metrics=extra_metrics)
+                      extra_metrics=extra_metrics, on_progress=_emit_progress)
     with open(args.out, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result))

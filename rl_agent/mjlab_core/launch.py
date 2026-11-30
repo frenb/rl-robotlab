@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 import re
 
@@ -266,3 +267,17 @@ def parse_progress(line):
     if match:
         found["mean_episode_length"] = float(match.group(1))
     return found
+
+
+EVAL_PROGRESS_PREFIX = "EVAL_PROGRESS "
+
+
+def parse_eval_progress(line):
+    text = ANSI_RE.sub("", line).strip()
+    if not text.startswith(EVAL_PROGRESS_PREFIX):
+        return None
+    try:
+        data = json.loads(text[len(EVAL_PROGRESS_PREFIX):])
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None

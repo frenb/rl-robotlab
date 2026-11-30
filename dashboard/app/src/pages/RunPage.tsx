@@ -60,8 +60,94 @@ function Detail({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+function numField(obj: Record<string, unknown>, key: string): number | null {
+  const v = obj[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function EvalResultsCard({ run, evalResults }: { run: Run; evalResults: Record<string, unknown> }) {
+  const live = run.status === 'IN_PROGRESS';
+  const phase = typeof evalResults.phase === 'string' ? evalResults.phase : null;
+  const episodes = numField(evalResults, 'episodes');
+  const falls = numField(evalResults, 'falls');
+  const fallRate = numField(evalResults, 'fall_rate');
+  const meanReturn = numField(evalResults, 'mean_return');
+  const meanLen = numField(evalResults, 'mean_episode_length');
+  const epSteps = numField(evalResults, 'episode_steps');
+  const rewardPerStep = numField(evalResults, 'mean_reward_per_step');
+  const jumpTrials = numField(evalResults, 'jump_trials');
+  const pct = (v: number | null) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`);
+  const subtitle = live
+    ? phase === 'extra_metrics'
+      ? 'Standard rollout complete — evaluating extra trials…'
+      : 'Live partial results from ongoing rollout'
+    : episodes != null
+      ? `${formatNumber(episodes, 0)} finished episodes`
+      : undefined;
+
+  return (
+    <Card className="pb-4">
+      <CardHeader title={live ? 'Live evaluation results' : 'Evaluation results'} description={subtitle} />
+      <div className="grid gap-4 px-5 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p className="text-xs text-muted-foreground">Fall rate</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums">{pct(fallRate)}</p>
+          {falls != null && episodes != null && (
+            <p className="text-xs text-muted-foreground">{formatNumber(falls, 0)} / {formatNumber(episodes, 0)} episodes</p>
+          )}
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Mean return</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums">{formatNumber(meanReturn)}</p>
+          {rewardPerStep != null && <p className="text-xs text-muted-foreground">{formatNumber(rewardPerStep, 4)} / step</p>}
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Mean episode length</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums">{formatNumber(meanLen, 1)}</p>
+          {epSteps != null && <p className="text-xs text-muted-foreground">of {formatNumber(epSteps, 0)} steps</p>}
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Completed episodes</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums">{formatNumber(episodes, 0)}</p>
+          {numField(evalResults, 'still_running') != null && (
+            <p className="text-xs text-muted-foreground">{formatNumber(numField(evalResults, 'still_running'), 0)} envs</p>
+          )}
+        </div>
+        {jumpTrials != null && (
+          <>
+            <div>
+              <p className="text-xs text-muted-foreground">Jump takeoff rate</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums">{pct(numField(evalResults, 'jump_takeoff_rate'))}</p>
+              <p className="text-xs text-muted-foreground">{formatNumber(jumpTrials, 0)} jump trials</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Jump landing rate</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums">{pct(numField(evalResults, 'jump_landing_rate'))}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Strict jump success</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums">{pct(numField(evalResults, 'jump_success_rate'))}</p>
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">Median clearance</p>
+              <p className="mt-0.5 text-lg font-semibold tabular-nums">
+                {numField(evalResults, 'jump_median_clearance_m') != null
+                  ? `${formatNumber(numField(evalResults, 'jump_median_clearance_m'), 3)} m`
+                  : '—'}
+              </p>
+            </div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>; status: Record<string, unknown> | null }) {
   const fullError = (job.error || job.eval_error) as string | undefined;
+  const evalResults = (job.eval_results && typeof job.eval_results === 'object'
+    ? (job.eval_results as Record<string, unknown>)
+    : null);
   return (
     <div className="flex flex-col gap-6">
       {run.status === 'FAILED' && fullError && (
@@ -87,6 +173,7 @@ function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>
           {runDuration(run)}
         </Stat>
       </div>
+      {run.job_type === 'EVAL' && evalResults && <EvalResultsCard run={run} evalResults={evalResults} />}
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <Card className="pb-4">
           <CardHeader title="Learning curve" description="Smoothed; the Metrics tab has every curve." />
