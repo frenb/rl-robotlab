@@ -276,7 +276,7 @@ First set:
 | `develop-curriculum` | built (`go1_push_curriculum`, `openbeni_jump_curriculum` cases) | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | `design-reward` | built (`aliengo_bounce`, `openbeni_jump_roll` cases) | design lints; a short run trains without NaNs; it changes the intended terms only |
 | `change-ui` | built (`app_ui_change`, `fullstack_robot_panel` cases; browser automation `agent_tasks` in phase 2e) | type check and build pass; robot-agnostic + theme rules respected; route renders cleanly |
-| `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
+| `create-metric` | built (`mjlab_rollout_metric`, `robot_extra_metric` cases; `replay` evaluator in phase 2e) | finite output & edge cases tested; `gate_metrics` & direction registered; separates weak vs strong checkpoints |
 | `create-skill`, `improve-skill` | planned (phase 2d) | the new or edited skill's own benchmark score |
 
 **Built (Nov 23, expanded Nov 29): `import-robot`, `go1` case + 6 robots imported.**
@@ -415,8 +415,19 @@ Plans, implements, builds and verifies changes to `dashboard/app/src/` and
 - `build_dashboard` (`mcp/console/src/tools/dashboard.js`) references
   `skills/change-ui/SKILL.md` alongside the bridge (`skillLines`).
 
-Not yet: automated `skill_bench` execution (phase 2d), and the automated
-`agent_tasks` browser evaluator (phase 2e).
+**Built (Nov 30): `create-metric`, cases `mjlab_rollout_metric` and `robot_extra_metric`.**
+Adds an evaluation metric end-to-end across `mjlab_core/evaluate.py` (or a
+robot's `extra_metrics` in `rl_agent/<id>/evaluate.py`), `robots/<id>/robot.yaml`
+(`curriculum.gate_metrics`), `rl_agent/experiments/model.py` (`LOWER_IS_BETTER`),
+and `dashboard/src/api/{models,compare}.ts` (`MJLAB_METRICS`, `AGGREGATE_METRICS`),
+verified with unit tests and weak-vs-strong checkpoint separation.
+
+- `skills/create-metric/`: `SKILL.md` plus `bench/mjlab_rollout_metric.yaml`
+  and `bench/robot_extra_metric.yaml`.
+
+Not yet: automated `skill_bench` execution (phase 2d), the `agent_tasks`
+browser evaluator (phase 2e), and the `replay` evaluator over stored
+rollouts (phase 2e).
 
 ## Phases
 

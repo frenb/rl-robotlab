@@ -18,7 +18,7 @@ the result is phase 2d.
 | [`develop-curriculum`](develop-curriculum/SKILL.md) | built; cases `go1_push_curriculum`, `openbeni_jump_curriculum` | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | [`design-reward`](design-reward/SKILL.md) | built; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |
 | [`change-ui`](change-ui/SKILL.md) | built; cases `app_ui_change`, `fullstack_robot_panel` | robot-agnostic + theme rules respected; `build_dashboard` passes; rendered `/app` route & API respond cleanly |
-| `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
+| [`create-metric`](create-metric/SKILL.md) | built; cases `mjlab_rollout_metric`, `robot_extra_metric` | finite output & edge cases tested; `gate_metrics` & `LOWER_IS_BETTER` updated; dashboard builds; separates weak vs strong checkpoints |
 | `create-skill`, `improve-skill` | planned | the new or edited skill's own benchmark score |
 
 A new skill is a folder with a `SKILL.md` (front matter `name` and

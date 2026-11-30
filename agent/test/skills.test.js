@@ -15,9 +15,10 @@ test('skills are listed from their SKILL.md front matter', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("the repo's import-robot, develop-curriculum and change-ui skills are listed", () => {
+test("the repo's import-robot, develop-curriculum, change-ui and create-metric skills are listed", () => {
   const lines = skillLines();
   assert.ok(lines.some((l) => l.startsWith('- **import-robot** (skills/import-robot/SKILL.md): Adds a new mjlab robot')));
   assert.ok(lines.some((l) => l.startsWith('- **develop-curriculum** (skills/develop-curriculum/SKILL.md): Designs, validates and launches')));
   assert.ok(lines.some((l) => l.startsWith('- **change-ui** (skills/change-ui/SKILL.md): Plans, implements, builds and verifies')));
+  assert.ok(lines.some((l) => l.startsWith('- **create-metric** (skills/create-metric/SKILL.md): Adds a new evaluation metric')));
 });

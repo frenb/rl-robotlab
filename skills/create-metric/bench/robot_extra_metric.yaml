@@ -1,0 +1,30 @@
+# Benchmark case: robot-specific extra_metrics metric wired through
+# rl_agent/<id>/evaluate.py, gated in robot.yaml, and registered with direction.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: robot_extra_metric
+request: >
+  Add an OpenBeni jump metric `jump_double_bounce_rate` (lower is better) that
+  only runs on jump tasks, allow curricula and experiments to use it, and test
+  edge cases and direction.
+
+start:
+  robot: openbeni
+  task: Beni-Jump-Flat
+  files:
+    - rl_agent/openbeni/jumps.py
+    - rl_agent/openbeni/evaluate.py
+    - robots/openbeni/robot.yaml
+    - rl_agent/experiments/model.py
+
+intended:
+  metric: jump_double_bounce_rate
+  direction: lower
+
+checks:
+  - "returns {} cleanly when invoked on a non-jump task (e.g. Beni-Velocity-Flat)"
+  - "emits finite JSON float (no NaN/inf/Tensor) on jump task evals"
+  - "robots/openbeni/robot.yaml curriculum.gate_metrics includes jump_double_bounce_rate"
+  - "rl_agent/experiments/model.py LOWER_IS_BETTER includes jump_double_bounce_rate"
+  - "test_robots_registry.py, test_curriculum.py, test_experiments.py, and new metric unit tests pass"
+  - "eval on weak vs strong Beni-Jump-Flat checkpoints separates them in the expected direction"

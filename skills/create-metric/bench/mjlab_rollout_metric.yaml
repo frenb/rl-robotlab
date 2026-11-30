@@ -1,0 +1,30 @@
+# Benchmark case: shared mjlab rollout metric wired across evaluate.py,
+# manifests, experiments direction, and dashboard models/compare APIs.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: mjlab_rollout_metric
+request: >
+  Add a shared mjlab evaluation metric `timeout_rate` (share of finished
+  episodes that ended by survival timeout rather than falling) so we can track
+  and display it on models and comparisons.
+
+start:
+  robot: go1
+  files:
+    - rl_agent/mjlab_core/evaluate.py
+    - rl_agent/experiments/model.py
+    - dashboard/src/api/models.ts
+    - dashboard/src/api/compare.ts
+
+intended:
+  metric: timeout_rate
+  formula: "timeouts / episodes if episodes else None"
+  direction: higher
+
+checks:
+  - "evaluate.py summarize() returns finite float in [0, 1] or None when episodes == 0"
+  - "gate_metrics updated only on robots whose evaluator emits timeout_rate"
+  - "dashboard/src/api/models.ts (MJLAB_METRICS) and compare.ts (AGGREGATE_METRICS) include timeout_rate"
+  - "unit tests cover normal episodes and episodes == 0 without NaN or ZeroDivisionError"
+  - "dashboard tests and build_dashboard pass if dashboard files changed"
+  - "eval on early vs trained Go1 checkpoints produces finite timeout_rate higher on the trained model"
