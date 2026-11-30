@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { skillLines } from '../src/agent.js';
+import { REPO_DIR } from '../src/config.js';
 
 test('skills are listed from their SKILL.md front matter', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-'));
@@ -25,4 +26,10 @@ test("all repo skills are listed with valid front matter", () => {
   assert.ok(lines.some((l) => l.startsWith('- **create-metric** (skills/create-metric/SKILL.md): Adds a new evaluation metric')));
   assert.ok(lines.some((l) => l.startsWith('- **create-skill** (skills/create-skill/SKILL.md): Creates a new Robot Lab skill')));
   assert.ok(lines.some((l) => l.startsWith('- **improve-skill** (skills/improve-skill/SKILL.md): Diagnoses why an existing skill failed')));
+});
+
+test('.cursor/rules/skills.mdc stays in sync with skills/*/SKILL.md', () => {
+  const mdc = fs.readFileSync(path.join(REPO_DIR, '.cursor', 'rules', 'skills.mdc'), 'utf8');
+  const ruleLines = mdc.split(/\r?\n/).filter((l) => l.startsWith('- **'));
+  assert.deepEqual(ruleLines, skillLines());
 });

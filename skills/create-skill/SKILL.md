@@ -39,7 +39,7 @@ Creates a procedure under `skills/<name>/SKILL.md` indexed by the agent bridge
 - Note at the top that cases run by hand until the Phase 2d `skill_bench` runner exists.
 
 **5. Wire index, docs and tests, then verify.**
-- Update `skills/README.md` (status + benchmark summary), `docs/self-improvement-loop-plan.md` (`## Skills` table and built note), and `README.md` skill lists if applicable.
+- Update `skills/README.md` (status + benchmark summary), `docs/self-improvement-loop-plan.md` (`## Skills` table and built note), `.cursor/rules/skills.mdc` (Cursor always-apply index), and `README.md` skill lists if applicable.
 - Add an assertion in `agent/test/skills.test.js` confirming `skillLines()` lists the new skill.
 - If a specific `mcp/console/src/tools/*.js` tool is the skill's primary entry point, add a short `(see skills/<name>/SKILL.md)` pointer in its description so Cursor discovers it too.
 - Run `node --test agent/test/skills.test.js`, parse every `bench/*.yaml` with `yaml.safe_load`, and walk through at least one bench case against the live tools/repo to confirm every referenced path, tool and flag works.

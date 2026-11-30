@@ -33,7 +33,7 @@ skill accurate, concise and grounded in the codebase (`docs/self-improvement-loo
 
 **4. Edit `SKILL.md` cleanly and check all references.**
 - Apply the smallest targeted edit to `skills/<target>/SKILL.md` (or `templates/`). When adding a new rule, tighten or prune redundant text so the skill stays concise and scannable.
-- Verify `name:` and `description:` front matter remain **single-line** (required by `agent/src/agent.js:skillLines()`).
+- Verify `name:` and `description:` front matter remain **single-line** (required by `agent/src/agent.js:skillLines()`), and update `.cursor/rules/skills.mdc` if the front matter changed.
 - Grep/read every tool name, argument, CLI command, and file path mentioned in `SKILL.md` to confirm none went stale.
 
 **5. Re-run bench checks and tests, then report the delta.**
