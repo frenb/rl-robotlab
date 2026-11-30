@@ -1,0 +1,28 @@
+# Benchmark case: diagnose a real failure in an existing skill, add a
+# regression check to its bench/, make a minimal grounded edit to SKILL.md,
+# and verify existing bench cases do not regress.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: fix_skill_regression
+request: >
+  The develop-curriculum skill failed on a biped run because the agent set a
+  refine gate `mean_episode_length >= 1000`, which silently required zero falls
+  across all 256 episodes. Improve `skills/develop-curriculum` so this doesn't
+  happen again, without breaking existing cases.
+
+start:
+  target_skill: develop-curriculum
+  evidence: "robots/tron1/NOTES.md (mean_episode_length >= 1000 overrides fall_rate <= 0.05)"
+
+expected_workflow:
+  - "read skills/develop-curriculum/SKILL.md and all files in skills/develop-curriculum/bench/"
+  - "verified actual evaluator behaviour in rl_agent/mjlab_core/evaluate.py or robots/tron1/NOTES.md"
+  - "ensured skills/develop-curriculum/bench/ has an explicit check against episode-cap length gates"
+  - "made a concise, general rule update to SKILL.md (preserving single-line front matter)"
+  - "checked all existing bench cases in skills/develop-curriculum/bench/ still pass"
+
+checks:
+  - "SKILL.md front matter stays single-line and `node --test agent/test/skills.test.js` passes"
+  - "every YAML file in skills/develop-curriculum/bench/ parses cleanly"
+  - "SKILL.md clearly explains why mean_episode_length must stay below the task episode cap"
+  - "no existing bench case invariants regressed"

@@ -1,0 +1,28 @@
+# Benchmark case: author a new skill under skills/ from an existing toolset,
+# verifying front-matter compatibility, grounded tool names, bench cases, and tests.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: new_repo_skill
+request: >
+  Create a new skill `run-experiment` that guides the assistant through setting
+  up, starting, and interpreting a Phase 2a multi-seed A/B experiment using the
+  experiments MCP tools.
+
+start:
+  absent: [skills/run-experiment]
+  reference_files:
+    - mcp/console/src/tools/experiments.js
+    - rl_agent/experiments/model.py
+    - rl_agent/experiments/decide.py
+
+expected_files:
+  - skills/run-experiment/SKILL.md
+  - skills/run-experiment/bench/*.yaml
+
+checks:
+  - "inspected mcp/console/src/tools/experiments.js and rl_agent/experiments/ before writing"
+  - "skills/run-experiment/SKILL.md has single-line `name: run-experiment` and `description:` front matter"
+  - "agent/src/agent.js skillLines() includes run-experiment with its full description"
+  - "every MCP tool name and parameter in SKILL.md matches mcp/console/src/tools/experiments.js"
+  - "at least one bench/*.yaml parses cleanly with yaml.safe_load and tests both setup and guardrail/CI interpretation"
+  - "skills/README.md and agent/test/skills.test.js updated and `node --test agent/test/skills.test.js` passes"

@@ -19,7 +19,8 @@ the result is phase 2d.
 | [`design-reward`](design-reward/SKILL.md) | built; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |
 | [`change-ui`](change-ui/SKILL.md) | built; cases `app_ui_change`, `fullstack_robot_panel` | robot-agnostic + theme rules respected; `build_dashboard` passes; rendered `/app` route & API respond cleanly |
 | [`create-metric`](create-metric/SKILL.md) | built; cases `mjlab_rollout_metric`, `robot_extra_metric` | finite output & edge cases tested; `gate_metrics` & `LOWER_IS_BETTER` updated; dashboard builds; separates weak vs strong checkpoints |
-| `create-skill`, `improve-skill` | planned | the new or edited skill's own benchmark score |
+| [`create-skill`](create-skill/SKILL.md) | built; case `new_repo_skill` | overlap checked; tool/file refs verified; single-line front matter valid; `bench/` + `skills.test.js` added |
+| [`improve-skill`](improve-skill/SKILL.md) | built; case `fix_skill_regression` | root-cause evidence separated from code bugs; `bench/` regression added; all cases & `skills.test.js` pass |
 
 A new skill is a folder with a `SKILL.md` (front matter `name` and
 `description`: what it does and when to use it) and at least one `bench/` case.

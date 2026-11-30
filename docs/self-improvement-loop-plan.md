@@ -277,7 +277,7 @@ First set:
 | `design-reward` | built (`aliengo_bounce`, `openbeni_jump_roll` cases) | design lints; a short run trains without NaNs; it changes the intended terms only |
 | `change-ui` | built (`app_ui_change`, `fullstack_robot_panel` cases; browser automation `agent_tasks` in phase 2e) | type check and build pass; robot-agnostic + theme rules respected; route renders cleanly |
 | `create-metric` | built (`mjlab_rollout_metric`, `robot_extra_metric` cases; `replay` evaluator in phase 2e) | finite output & edge cases tested; `gate_metrics` & direction registered; separates weak vs strong checkpoints |
-| `create-skill`, `improve-skill` | planned (phase 2d) | the new or edited skill's own benchmark score |
+| `create-skill`, `improve-skill` | built (`new_repo_skill`, `fix_skill_regression` cases; automated `skill_bench` runner in phase 2d) | overlap/evidence checked; single-line front matter & grounded refs; `bench/` cases & `skills.test.js` pass without regression |
 
 **Built (Nov 23, expanded Nov 29): `import-robot`, `go1` case + 6 robots imported.**
 
@@ -424,6 +424,16 @@ verified with unit tests and weak-vs-strong checkpoint separation.
 
 - `skills/create-metric/`: `SKILL.md` plus `bench/mjlab_rollout_metric.yaml`
   and `bench/robot_extra_metric.yaml`.
+
+**Built (Nov 30): `create-skill` and `improve-skill`, completing the first skill set.**
+
+- `skills/create-skill/`: `SKILL.md` plus `bench/new_repo_skill.yaml` (overlap
+  check, grounded MCP/code inspection, single-line front matter for
+  `skillLines()`, `bench/` case authoring, `skills/README.md` +
+  `agent/test/skills.test.js` wiring).
+- `skills/improve-skill/`: `SKILL.md` plus `bench/fix_skill_regression.yaml`
+  (separate skill defects from code bugs, add `bench/` regression check first,
+  keep rules general rather than overfitting, verify all existing bench cases).
 
 Not yet: automated `skill_bench` execution (phase 2d), the `agent_tasks`
 browser evaluator (phase 2e), and the `replay` evaluator over stored
