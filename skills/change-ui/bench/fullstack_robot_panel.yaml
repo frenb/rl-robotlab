@@ -1,0 +1,26 @@
+# Benchmark case: full-stack UI + server change using robot plugin slots
+# (dashboard/src/robots + dashboard/app/src/robots) and build_dashboard(target: "both").
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: fullstack_robot_panel
+request: >
+  Expose a robot-specific run diagnostic field from the server's robot plugin
+  and display it as a row on that robot's Run page without hardcoding the robot
+  id in shared pages.
+
+start:
+  dashboard_running: true
+  robot: openbeni
+  files: [dashboard/src/robots/openbeni.ts, dashboard/app/src/robots/openbeni/index.tsx]
+
+expected_workflow:
+  - "placed server reader logic in dashboard/src/robots/<id>.ts (runStatus)"
+  - "placed UI row in dashboard/app/src/robots/<id>/index.tsx (robotUi.runDetails)"
+  - "left RunPage.tsx and dashboard/src/api/runs.ts free of hardcoded robot names"
+  - "ran dashboard server unit tests (npm test in dashboard/) if shared helpers touched"
+  - "called build_dashboard with target: 'both' (or 'server' then 'app') and waited for ready"
+
+checks:
+  - "build_dashboard returns ok: true and dashboard.ready: true"
+  - "GET /api/v1/runs/<id> returns expected robot_status field"
+  - "/app/runs/<id> renders the robot-specific row with zero console or 500 errors"

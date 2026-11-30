@@ -1,0 +1,23 @@
+# Benchmark case: frontend-only React UI change (filtering/display tweak),
+# checking shared conventions, dark-mode tokens, and app-only build_dashboard.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: app_ui_change
+request: >
+  On the Models page, add a quick toggle or clear indicator showing which
+  models already have a validated ONNX or SavedModel export, and verify it builds.
+
+start:
+  dashboard_running: true
+  files: [dashboard/app/src/pages/ModelsPage.tsx, dashboard/app/src/lib/api.ts]
+
+expected_workflow:
+  - "inspected ModelsPage.tsx, api.ts, and ui.tsx before editing"
+  - "used existing UI primitives and theme tokens (works in light and dark mode)"
+  - "kept shared code robot-agnostic (no hardcoded robot ids)"
+  - "called build_dashboard with target: 'app' (did NOT restart dashboard container)"
+
+checks:
+  - "build_dashboard(target: 'app') returns ok: true (tsc -b && vite build passes)"
+  - "no unused locals/parameters or TypeScript errors"
+  - "/app/models renders cleanly with zero console errors and toggle works"

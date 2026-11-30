@@ -53,7 +53,7 @@ async function waitForDashboard(timeoutMs = READY_TIMEOUT_MS) {
 export function register(server) {
   defineTool(server, 'build_dashboard', {
     title: 'Build the dashboard',
-    description: 'Runs `npm run build` for the dashboard on this host and reports the result, with the compiler errors when it '
+    description: 'Runs `npm run build` for the dashboard on this host (see skills/change-ui/SKILL.md) and reports the result, with the compiler errors when it '
       + 'fails. target "app" (default) builds the web app; the dashboard serves dashboard/app/dist directly, so a reload of the '
       + 'page picks it up and nothing restarts. "server" builds the API server and then restarts the dashboard container so it '
       + 'runs the new code (the page is unavailable for the minute or so it takes; skip that with restart: false to only check '

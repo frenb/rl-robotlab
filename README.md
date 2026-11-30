@@ -131,7 +131,7 @@ Most RL robotics codebases are fragile piles of single-robot scripts: changing a
 | **In-App SMART-E Assistant (`Ctrl+/`)** | Multi-model chat panel (`agent/`) supporting Anthropic, OpenAI, Gemini, xAI, and Cursor's catalog (`@cursor/sdk`), with live job-queue sync (`<job_updates>` + live status chips), repo read/grep/edit tools, and `review_media` clip inspection. | Press `Ctrl+/` in the dashboard, ask about any run or model on the current page, request code or reward edits (each edit waits for your diff approval), and monitor job transitions inline. |
 | **Autonomous Researcher & Judge** | Background **SMART-E** reads arXiv and the codebase to draft experiment proposals; **JUDG-E** scores them against a rubric before queuing ([`docs/madscientist.md`](docs/madscientist.md)). | Review and approve/reject proposals in the **Lab** tab or via `list_proposals` / `decide_proposal`. |
 | **MCP Console (`roboracer-console`)** | Over 60 tools ([`mcp/console/`](mcp/console/README.md)) covering jobs, models, curricula, experiments, reward designs, weakness maps, gym releases, stack service restarts (`restart_services`), robot/task scaffolding, and `build_dashboard`. | Configured automatically in `.cursor/mcp.json` for Cursor, or run `node mcp/console/src/index.js` from any MCP-compatible client. |
-| **Task Authoring & Skill Benchmarks** | Written procedures in [`skills/`](skills/README.md) (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`) and [`.cursor/skills/`](.cursor/skills/) (`diagnose-training-run`, `sim-real-observation-gap`, `deploy-policy-to-jetracer`). | Invoke the skill workflow or let SMART-E / Cursor follow `SKILL.md` using `scaffold_task` and `check_task` to bring up new robots like Unitree Aliengo, Booster T1, and KUKA iiwa14. |
+| **Task Authoring & Skill Benchmarks** | Written procedures in [`skills/`](skills/README.md) (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`, `change-ui`) and [`.cursor/skills/`](.cursor/skills/) (`diagnose-training-run`, `sim-real-observation-gap`, `deploy-policy-to-jetracer`). | Invoke the skill workflow or let SMART-E / Cursor follow `SKILL.md` using `scaffold_task` and `check_task` to bring up new robots like Unitree Aliengo, Booster T1, and KUKA iiwa14. |
 | **Demo-Guided RL, Weakness Map & Real2Sim** | For `roboracer`: SAC + AWAC with a demo-protected replay buffer across up to 4 parallel Unity 6.6 clients, per-gate crash heatmaps (**Insights**), Gemini phone-video track reconstruction ([`scripts/real2sim/`](scripts/real2sim/)), and an experimental *Drosophila* connectome driver ([`docs/fly-brain.md`](docs/fly-brain.md)). | Record demos, inspect crash hotspots on the **Insights** map, query `get_difficult_sections` / `suggest_start_gates`, and export policies (`ONNX`, `MNN`, `SavedModel`) for physical deployment. |
 
 ---
@@ -232,7 +232,7 @@ rl-robotlab/
 │   └── app/                     # React + Vite web console (Home, Runs, Compare, Curricula, Design, Insights, Lab, System)
 ├── agent/                       # Host-side multi-model SMART-E bridge + codebase tools + job ledger
 ├── mcp/console/                 # 60+ tool MCP server (roboracer-console) for coding agents
-├── skills/                      # Benchmarked agent skills (import-robot, author-task, develop-curriculum, design-reward)
+├── skills/                      # Benchmarked agent skills (import-robot, author-task, develop-curriculum, design-reward, change-ui)
 ├── .cursor/skills/              # Workflow skills (diagnose-training-run, sim-real-observation-gap, deploy)
 ├── unity6.6/ & unity/           # Unity simulator projects and gym builds
 ├── docker/                      # Container definitions (ROS bridge, trainers, fly brain, SMART-E)
@@ -245,7 +245,7 @@ rl-robotlab/
 
 ## Status
 
-- **In daily use:** Multi-robot `mjlab` + `rsl_rl` PPO workers (8 legged/wheel-legged robots) and Unity 6.6 + TF-Agents SAC/AWAC car training; automated checkpoint clips & progression videos; Robot Hangar & Watch-It-Learn; gated curricula; versioned reward/experiment designs with simulation pre-checks; controlled multi-seed experiments; real-to-sim track generation; fly-brain driver; 60+ tool MCP console; embedded multi-model SMART-E assistant; and `import-robot` / `author-task` / `develop-curriculum` / `design-reward` skills.
+- **In daily use:** Multi-robot `mjlab` + `rsl_rl` PPO workers (8 legged/wheel-legged robots) and Unity 6.6 + TF-Agents SAC/AWAC car training; automated checkpoint clips & progression videos; Robot Hangar & Watch-It-Learn; gated curricula; versioned reward/experiment designs with simulation pre-checks; controlled multi-seed experiments; real-to-sim track generation; fly-brain driver; 60+ tool MCP console; embedded multi-model SMART-E assistant; and `import-robot` / `author-task` / `develop-curriculum` / `design-reward` / `change-ui` skills.
 - **Experimental / in progress:** Camera-observation driving (`donut_camera`), autonomous SMART-E background codegen, and physical hardware deployment bridges ([JetRacer deployment plan](docs/jetracer-deployment-plan.md)).
 
 ## License

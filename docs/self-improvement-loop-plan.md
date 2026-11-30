@@ -275,7 +275,7 @@ First set:
 | `author-task` | built (`aliengo`, `booster_t1`, `kuka_iiwa14` cases) | the model is fetched with its license; tasks register; the robot holds up under zero actions (stands for quadrupeds, ≥ 1 s for dynamic bipeds, holds pose for arms); no NaNs under random actions; a short run raises the reward |
 | `develop-curriculum` | built (`go1_push_curriculum`, `openbeni_jump_curriculum` cases) | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | `design-reward` | built (`aliengo_bounce`, `openbeni_jump_roll` cases) | design lints; a short run trains without NaNs; it changes the intended terms only |
-| `change-ui` | planned | type check and build pass; scripted browser task succeeds |
+| `change-ui` | built (`app_ui_change`, `fullstack_robot_panel` cases; browser automation `agent_tasks` in phase 2e) | type check and build pass; robot-agnostic + theme rules respected; route renders cleanly |
 | `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
 | `create-skill`, `improve-skill` | planned (phase 2d) | the new or edited skill's own benchmark score |
 
@@ -400,7 +400,23 @@ existing `curricula.js` MCP tools (`get_curriculum_capabilities`,
   `skills/develop-curriculum/SKILL.md` so Cursor discovers it alongside the
   bridge (`skillLines`).
 
-Not yet: automated `skill_bench` execution (phase 2d).
+**Built (Nov 30): `change-ui`, cases `app_ui_change` and `fullstack_robot_panel`.**
+Plans, implements, builds and verifies changes to `dashboard/app/src/` and
+`dashboard/src/` over `build_dashboard` (`mcp/console/src/tools/dashboard.js`).
+
+- `skills/change-ui/`: `SKILL.md` plus `bench/app_ui_change.yaml`
+  (frontend-only change built with `target: "app"` without bouncing the
+  container) and `bench/fullstack_robot_panel.yaml` (robot plugin slots
+  `dashboard/src/robots/<id>.ts` + `dashboard/app/src/robots/<id>/index.tsx`
+  built with `target: "both"`).
+- Encodes the dashboard rules: robot-agnostic shared pages (`useRobots()`,
+  `robotUi()`), light/dark CSS tokens (`index.css`), strict TypeScript, server
+  unit tests (`dashboard/test/`), and browser/API verification after build.
+- `build_dashboard` (`mcp/console/src/tools/dashboard.js`) references
+  `skills/change-ui/SKILL.md` alongside the bridge (`skillLines`).
+
+Not yet: automated `skill_bench` execution (phase 2d), and the automated
+`agent_tasks` browser evaluator (phase 2e).
 
 ## Phases
 

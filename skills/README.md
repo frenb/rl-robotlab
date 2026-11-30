@@ -17,7 +17,7 @@ the result is phase 2d.
 | [`author-task`](author-task/SKILL.md) | built; cases `aliengo`, `booster_t1`, `kuka_iiwa14` (also authored `pupper`, `qmini`, `tron1`) | model fetched with its license; tasks register; robot holds up under zero actions (stands / ≥ 1 s biped / holds pose); no NaNs under random actions; a short run raises the reward |
 | [`develop-curriculum`](develop-curriculum/SKILL.md) | built; cases `go1_push_curriculum`, `openbeni_jump_curriculum` | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | [`design-reward`](design-reward/SKILL.md) | built; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |
-| `change-ui` | planned | type check and build pass; scripted browser task succeeds |
+| [`change-ui`](change-ui/SKILL.md) | built; cases `app_ui_change`, `fullstack_robot_panel` | robot-agnostic + theme rules respected; `build_dashboard` passes; rendered `/app` route & API respond cleanly |
 | `create-metric` | planned | the metric registers, computes on stored evals, and passes the replay checks |
 | `create-skill`, `improve-skill` | planned | the new or edited skill's own benchmark score |
 
