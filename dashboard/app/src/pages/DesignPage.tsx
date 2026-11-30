@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DESIGN_TABS, DesignList, usedText, type DesignTab, type ListItem } from '../components/design/DesignBits';
 import { DemoEditor } from '../components/design/DemoEditor';
 import { ExperimentDesignEditor } from '../components/design/ExperimentDesignEditor';
@@ -16,6 +16,9 @@ export interface DesignSearch { from?: string; robot?: string }
 export const DESIGN_TAB_SLUGS = DESIGN_TABS.map((t) => t.slug) as DesignTab[];
 
 const LIST_REFRESH_MS = 30_000;
+
+/** localStorage key of the item last opened on a Design tab for a robot ('' = all robots). */
+const lastItemKey = (tab: string, robot: string) => `design.last.${tab}.${robot || 'all'}`;
 
 /** Most recently used first, with the robots' defaults on top and archived ones last. */
 function byUse<T extends { archived: boolean; canonical?: boolean; used?: { last_used: string | null }; updated_at: string | null; created_at: string | null }>(a: T, b: T) {
@@ -107,6 +110,29 @@ export function DesignPage() {
       })),
     };
   }, [tab, experiments, gyms, demos, specs, archived, robot]);
+
+  // Remember the item opened on this tab for this robot.
+  useEffect(() => {
+    if (!itemId || isNew || list.loading || params.tab === 'rewards') return;
+    if (list.items.some((it) => it.id === itemId)) localStorage.setItem(lastItemKey(tab, robot), itemId);
+  }, [tab, robot, itemId, isNew, list.loading, list.items, params.tab]);
+
+  // The details pane follows the robot: after switching robots, open that robot's last item
+  // on this tab (else the first in its list, e.g. its default design) rather than leaving
+  // the previous robot's item open; on entering a tab with nothing open, reopen its last item.
+  const prevRobot = useRef(robot);
+  useEffect(() => {
+    if (list.loading || isNew || params.tab === 'rewards') return;
+    const robotChanged = prevRobot.current !== robot;
+    prevRobot.current = robot;
+    const listed = (x: string | null | undefined): x is string => !!x && list.items.some((it) => it.id === x);
+    if (listed(itemId)) return;
+    if (itemId && !robotChanged) return; // a link to an item outside this list: leave it open
+    const remembered = localStorage.getItem(lastItemKey(tab, robot));
+    const next = listed(remembered) ? remembered : robotChanged ? list.items.find((it) => !it.archived)?.id : undefined;
+    if (next) navigate({ to: '/design/$tab/$itemId', params: { tab, itemId: next }, search: {}, replace: true });
+    else if (itemId) navigate({ to: '/design/$tab', params: { tab }, search: {}, replace: true });
+  }, [robot, tab, itemId, isNew, list.loading, list.items, params.tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = DESIGN_TABS.find((t) => t.slug === tab)!;
   const id = isNew || !itemId ? null : itemId;
