@@ -112,11 +112,11 @@ Most RL robotics codebases are fragile piles of single-robot scripts: changing a
 
 **RL Robot Lab turns RL engineering into an inspectable, multi-robot lab:**
 
-- **One console for nine robots and two physics engines.** Wheeled cars in Unity 6.6 and legged/wheel-legged robots in GPU-accelerated MuJoCo Warp (`mjlab`) share one job queue, one model registry, one curriculum runner, and one web UI.
-- **Onboard new MuJoCo models without boilerplate.** Give SMART-E or Cursor a GitHub model folder (quadruped, humanoid, or fixed-base arm) and the `author-task` + `import-robot` skills fetch the assets + license, prepare sensors/contacts/PD gains at load time, verify stability and a 60-iteration PPO rise, scaffold the worker + manifest, and queue a smoke run—without editing shared queue, curriculum, experiment, or UI code.
+- **Onboard any new robot or MuJoCo model without boilerplate.** Point SMART-E or Cursor at a GitHub model folder (quadruped, humanoid, or fixed-base arm) or an existing `mjlab` task, and the `author-task` + `import-robot` skills fetch the assets and license, prepare sensors/contacts/PD gains at load time, verify stability and a 60-iteration PPO rise, scaffold the manifest and worker, and queue a smoke run—without editing shared queue, curriculum, experiment, or UI code.
+- **One shared console across every robot and physics engine.** Wheeled cars in Unity 6.6 and legged, wheel-legged, and manipulator robots in GPU-accelerated MuJoCo Warp (`mjlab`) share one job queue, one model registry, one curriculum runner, and one web UI driven declaratively from `robots/<id>/robot.yaml`.
 - **Visual proof at every checkpoint.** You never guess whether high reward came from reward hacking—every checkpoint records MP4/GIF clips and progression timelapses visible in the Robot Hangar and inspectable by AI agents.
 - **Safe, fast iteration before spending GPU hours.** Reward designs lint cleanly, preview exact term diffs (`drop` / `override` / `add`), and pass finite-value and short-PPO sanity checks in simulation before entering the queue.
-- **Agent-native operations.** An embedded multi-model assistant (**SMART-E**) and a 60+ tool MCP server (`roboracer-console`) can import a new robot, author a new task, queue runs, visually inspect clips, diagnose crashes, restart stale workers, and run controlled A/B experiments.
+- **Agent-native operations.** An embedded multi-model assistant (**SMART-E**) and the `roboracer-console` MCP server can import a new robot, author a new task, queue runs, visually inspect clips, diagnose crashes, restart stale workers, and run controlled A/B experiments.
 
 ---
 
@@ -131,7 +131,7 @@ Most RL robotics codebases are fragile piles of single-robot scripts: changing a
 | **Controlled Multi-Seed Experiments** | Phase 2a experiment engine (`rl_agent/experiments/`) runs control vs. candidate arms across multiple seeds at idle priority and grades outcomes with confidence intervals. | Launch an experiment in the **Lab** tab or via `create_experiment`, inspect statistical results in **Compare**, and accept or revert changes. |
 | **In-App SMART-E Assistant (`Ctrl+/`)** | Multi-model chat panel (`agent/`) supporting Anthropic, OpenAI, Gemini, xAI, and Cursor's catalog (`@cursor/sdk`), with live job-queue sync (`<job_updates>` + live status chips), repo read/grep/edit tools, and `review_media` clip inspection. | Press `Ctrl+/` in the dashboard, ask about any run or model on the current page, request code or reward edits (each edit waits for your diff approval), and monitor job transitions inline. |
 | **Autonomous Researcher & Judge** | Background **SMART-E** reads arXiv and the codebase to draft experiment proposals; **JUDG-E** scores them against a rubric before queuing ([`docs/madscientist.md`](docs/madscientist.md)). | Review and approve/reject proposals in the **Lab** tab or via `list_proposals` / `decide_proposal`. |
-| **MCP Console (`roboracer-console`)** | Over 60 tools ([`mcp/console/`](mcp/console/README.md)) covering jobs, models, curricula, experiments, reward designs, weakness maps, gym releases, stack service restarts (`restart_services`), robot/task scaffolding, and `build_dashboard`. | Configured automatically in `.cursor/mcp.json` for Cursor, or run `node mcp/console/src/index.js` from any MCP-compatible client. |
+| **MCP Console (`roboracer-console`)** | Full MCP toolset ([`mcp/console/`](mcp/console/README.md)) covering jobs, models, curricula, experiments, reward designs, weakness maps, gym releases, stack service restarts (`restart_services`), robot/task scaffolding, and `build_dashboard`. | Configured automatically in `.cursor/mcp.json` for Cursor, or run `node mcp/console/src/index.js` from any MCP-compatible client. |
 | **Task Authoring & Skill Benchmarks** | Written procedures in [`skills/`](skills/README.md) (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`, `change-ui`, `create-metric`, `create-skill`, `improve-skill`) and [`.cursor/skills/`](.cursor/skills/) (`diagnose-training-run`, `sim-real-observation-gap`, `deploy-policy-to-jetracer`). | Invoke the skill workflow or let SMART-E / Cursor follow `SKILL.md` using `scaffold_task` and `check_task` to bring up new robots like Unitree Aliengo, Booster T1, and KUKA iiwa14. |
 | **Demo-Guided RL, Weakness Map & Real2Sim** | For `roboracer`: SAC + AWAC with a demo-protected replay buffer across up to 4 parallel Unity 6.6 clients, per-gate crash heatmaps (**Insights**), Gemini phone-video track reconstruction ([`scripts/real2sim/`](scripts/real2sim/)), and an experimental *Drosophila* connectome driver ([`docs/fly-brain.md`](docs/fly-brain.md)). | Record demos, inspect crash hotspots on the **Insights** map, query `get_difficult_sections` / `suggest_start_gates`, and export policies (`ONNX`, `MNN`, `SavedModel`) for physical deployment. |
 
@@ -246,7 +246,7 @@ rl-robotlab/
 │   ├── src/                     # Express server, MongoDB live stream (/api/v1/live), Hangar API
 │   └── app/                     # React + Vite web console (Home, Runs, Compare, Curricula, Design, Insights, Lab, System)
 ├── agent/                       # Host-side multi-model SMART-E bridge + codebase tools + job ledger
-├── mcp/console/                 # 60+ tool MCP server (roboracer-console) for coding agents
+├── mcp/console/                 # MCP server (roboracer-console) for coding agents & SMART-E
 ├── skills/                      # Benchmarked agent skills (import-robot, author-task, develop-curriculum, design-reward, change-ui, create-metric, create-skill, improve-skill)
 ├── .cursor/skills/              # Workflow skills (diagnose-training-run, sim-real-observation-gap, deploy)
 ├── unity6.6/ & unity/           # Unity simulator projects and gym builds
@@ -260,7 +260,7 @@ rl-robotlab/
 
 ## Status
 
-- **In daily use:** Multi-robot `mjlab` + `rsl_rl` PPO workers (8 legged/wheel-legged robots) and Unity 6.6 + TF-Agents SAC/AWAC car training; automated checkpoint clips & progression videos; Robot Hangar & Watch-It-Learn; gated curricula; versioned reward/experiment designs with simulation pre-checks; controlled multi-seed experiments; real-to-sim track generation; fly-brain driver; 60+ tool MCP console; embedded multi-model SMART-E assistant; and all 8 lab skills (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`, `change-ui`, `create-metric`, `create-skill`, `improve-skill`).
+- **In daily use:** Manifest-driven multi-robot `mjlab` + `rsl_rl` PPO workers and Unity 6.6 + TF-Agents SAC/AWAC car training; automated checkpoint clips & progression videos; Robot Hangar & Watch-It-Learn; gated curricula; versioned reward/experiment designs with simulation pre-checks; controlled multi-seed experiments; real-to-sim track generation; fly-brain driver; `roboracer-console` MCP console; embedded multi-model SMART-E assistant; and lab skills (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`, `change-ui`, `create-metric`, `create-skill`, `improve-skill`).
 - **Experimental / in progress:** Camera-observation driving (`donut_camera`), autonomous SMART-E background codegen, and physical hardware deployment bridges ([JetRacer deployment plan](docs/jetracer-deployment-plan.md)).
 
 ## License
