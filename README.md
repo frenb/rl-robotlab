@@ -113,6 +113,7 @@ Most RL robotics codebases are fragile piles of single-robot scripts: changing a
 **RL Robot Lab turns RL engineering into an inspectable, multi-robot lab:**
 
 - **One console for nine robots and two physics engines.** Wheeled cars in Unity 6.6 and legged/wheel-legged robots in GPU-accelerated MuJoCo Warp (`mjlab`) share one job queue, one model registry, one curriculum runner, and one web UI.
+- **Onboard new MuJoCo models without boilerplate.** Give SMART-E or Cursor a GitHub model folder (quadruped, humanoid, or fixed-base arm) and the `author-task` + `import-robot` skills fetch the assets + license, prepare sensors/contacts/PD gains at load time, verify stability and a 60-iteration PPO rise, scaffold the worker + manifest, and queue a smoke run—without editing shared queue, curriculum, experiment, or UI code.
 - **Visual proof at every checkpoint.** You never guess whether high reward came from reward hacking—every checkpoint records MP4/GIF clips and progression timelapses visible in the Robot Hangar and inspectable by AI agents.
 - **Safe, fast iteration before spending GPU hours.** Reward designs lint cleanly, preview exact term diffs (`drop` / `override` / `add`), and pass finite-value and short-PPO sanity checks in simulation before entering the queue.
 - **Agent-native operations.** An embedded multi-model assistant (**SMART-E**) and a 60+ tool MCP server (`roboracer-console`) can import a new robot, author a new task, queue runs, visually inspect clips, diagnose crashes, restart stale workers, and run controlled A/B experiments.
@@ -133,6 +134,20 @@ Most RL robotics codebases are fragile piles of single-robot scripts: changing a
 | **MCP Console (`roboracer-console`)** | Over 60 tools ([`mcp/console/`](mcp/console/README.md)) covering jobs, models, curricula, experiments, reward designs, weakness maps, gym releases, stack service restarts (`restart_services`), robot/task scaffolding, and `build_dashboard`. | Configured automatically in `.cursor/mcp.json` for Cursor, or run `node mcp/console/src/index.js` from any MCP-compatible client. |
 | **Task Authoring & Skill Benchmarks** | Written procedures in [`skills/`](skills/README.md) (`import-robot`, `author-task`, `develop-curriculum`, `design-reward`, `change-ui`, `create-metric`, `create-skill`, `improve-skill`) and [`.cursor/skills/`](.cursor/skills/) (`diagnose-training-run`, `sim-real-observation-gap`, `deploy-policy-to-jetracer`). | Invoke the skill workflow or let SMART-E / Cursor follow `SKILL.md` using `scaffold_task` and `check_task` to bring up new robots like Unitree Aliengo, Booster T1, and KUKA iiwa14. |
 | **Demo-Guided RL, Weakness Map & Real2Sim** | For `roboracer`: SAC + AWAC with a demo-protected replay buffer across up to 4 parallel Unity 6.6 clients, per-gate crash heatmaps (**Insights**), Gemini phone-video track reconstruction ([`scripts/real2sim/`](scripts/real2sim/)), and an experimental *Drosophila* connectome driver ([`docs/fly-brain.md`](docs/fly-brain.md)). | Record demos, inspect crash hotspots on the **Insights** map, query `get_difficult_sections` / `suggest_start_gates`, and export policies (`ONNX`, `MNN`, `SavedModel`) for physical deployment. |
+
+---
+
+## Onboarding New Robots & MuJoCo Models
+
+Adding a new robot no longer means duplicating trainer scripts, reward pipelines, or UI pages. Everything shared reads [`robots/<id>/robot.yaml`](robots/) dynamically—the job queue, curriculum runner, experiment engine, Robot Hangar, Design tab, and ONNX exporter pick up new robots with zero core code edits.
+
+| Starting Point | Automated Flow (MCP + Skills) | What You Get |
+|---|---|---|
+| **Raw MuJoCo model only** (MJCF / URDF from GitHub, Menagerie, or `robot_descriptions`) | [`author-task`](skills/author-task/SKILL.md): `fetch_robot_model` → `scaffold_task` (`quadruped_velocity`, `humanoid_velocity`, or `arm_reach`) → `check_task` | Model + license vendored cleanly; `mjcf_prep.py` strips floors/old actuators and adds IMUs, foot sites, contact naming, and armature-derived PD gains at load time; verified to hold pose, stay NaN-free, and raise reward in 60 PPO iterations. |
+| **Existing `mjlab` task** (built-in, `third_party/`, or output of `author-task`) | [`import-robot`](skills/import-robot/SKILL.md): `scaffold_robot` → `start_robot_worker` → `run_robot_tests` → `check_robot` → `start_robot_smoke` | Generates `robots/<id>/robot.yaml`, `compose/<id>.yml`, and a thin `rl_agent/<id>/` plugin over `mjlab_core/`; registers gyms & default designs; runs a 30-iter smoke train, validates ONNX export shape, and renders checkpoint clips. |
+
+> **Example:** *"Import Unitree Aliengo from `unitreerobotics/unitree_mujoco` and prove it trains, exports ONNX, and records clips."*  
+> Unitree Go1, Unitree G1, Unitree Aliengo, Pupper V3, Unitree Qmini, and LimX TRON1 were all onboarded through this pipeline (with Booster T1 and KUKA iiwa 14 task packages already authored as bench cases). Browse [`skills/import-robot/robot-index.yaml`](skills/import-robot/robot-index.yaml) for public MuJoCo models ranked by readiness.
 
 ---
 
@@ -205,7 +220,7 @@ When it finishes:
 - **Installer flags:** `--model google --skip firstjob`, `--plan` (preview), `--agent <model>`, or `%LOCALAPPDATA%\installzero\bin\installzero.exe install` to resume/repair. Manual script: `scripts/install/Install.ps1` (`-Clients N`, `-DryRun`).
 - **Uninstall:** `installzero uninstall rl-robotlab` (`--keep-packages`, `--data`), or `irm https://raw.githubusercontent.com/frenb/rl-robotlab/main/uninstall.ps1 | iex`.
 - **Manual setup & operations:** [`docs/setup.md`](docs/setup.md) and [`docs/operations.md`](docs/operations.md).
-- **Adding a new robot:** ask SMART-E or Cursor to import a robot (follows [`skills/import-robot/SKILL.md`](skills/import-robot/SKILL.md) and [`skills/author-task/SKILL.md`](skills/author-task/SKILL.md))—it scaffolds the package, validates physics/rewards with `check_task` and `check_robot`, and queues a smoke test automatically.
+- **Adding a new robot or MuJoCo model:** ask SMART-E or Cursor to import a robot or point it at a public MuJoCo repo from [`skills/import-robot/robot-index.yaml`](skills/import-robot/robot-index.yaml) (follows [`skills/author-task/SKILL.md`](skills/author-task/SKILL.md) and [`skills/import-robot/SKILL.md`](skills/import-robot/SKILL.md))—it fetches the model, validates pose stability and a 60-iter PPO rise with `check_task`, scaffolds the manifest/worker with `scaffold_robot`, checks everything via `check_robot`, and queues a smoke test automatically.
 
 **No Windows GPU machine?** Browse the [platform overview](docs/images/readme-platform-overview.png) and the [documentation index](docs/README.md).
 
