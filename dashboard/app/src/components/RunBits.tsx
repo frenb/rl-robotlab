@@ -47,6 +47,7 @@ export function runTitle(run: Pick<Run, 'name' | 'gym_name' | 'task_id' | 'job_t
 
 /** The one curve that best says "is it learning", per trainer family. */
 const HEADLINE_TAGS = [
+  'demo/mean_reward',
   'Train/mean_reward',
   'eval/Metrics/AverageReturn',
   'train/Metrics/AverageReturn',
@@ -56,11 +57,14 @@ const HEADLINE_TAGS = [
 export function headlineTag(tags: TagInfo[] | undefined): string | null {
   if (!tags?.length) return null;
   const names = new Set(tags.map((t) => t.tag));
-  return HEADLINE_TAGS.find((t) => names.has(t)) ?? tags.find((t) => /return|reward/i.test(t.tag))?.tag ?? null;
+  return HEADLINE_TAGS.find((t) => names.has(t)) ?? tags.find((t) => /return|reward|score/i.test(t.tag))?.tag ?? null;
 }
 
 /** Charts a new viewer sees first on the Metrics tab, when the run has them. */
 export const DEFAULT_TAGS = [
+  'demo/mean_reward',
+  'demo/mean_episode_length',
+  'demo/episode_return',
   'Train/mean_reward',
   'Train/mean_episode_length',
   'Loss/value',

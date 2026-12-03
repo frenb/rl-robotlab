@@ -84,6 +84,9 @@ function iteration(ctx: Context, job: any): number | null {
 }
 
 function budget(job: any): number | null {
+  if (job.job_type === 'DEMO' && typeof job.demo_step_budget === 'number') {
+    return job.demo_step_budget;
+  }
   const v = job.max_iterations != null ? job.max_iterations : job.num_iterations;
   return typeof v === 'number' ? v : null;
 }
@@ -94,6 +97,11 @@ function iso(v: any): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+function objectIdIso(id: any): string | null {
+  const hex = String(id || '');
+  return /^[0-9a-f]{24}$/i.test(hex) ? new Date(parseInt(hex.slice(0, 8), 16) * 1000).toISOString() : null;
+}
+
 export function summarize(ctx: Context, job: any) {
   return {
     id: String(job._id),
@@ -101,7 +109,7 @@ export function summarize(ctx: Context, job: any) {
     name: job.name || null,
     job_type: job.job_type || null,
     status: job.status || null,
-    created_at: iso(job.create_date),
+    created_at: iso(job.create_date) || iso(job.created_at) || objectIdIso(job._id),
     started_at: iso(job.started_at),
     ended_at: iso(job.ended_at),
     percent_complete: typeof job.percent_complete === 'number' ? job.percent_complete : null,

@@ -64,6 +64,49 @@ const SORTS: { [key: string]: any } = {
   '-progress': { percent_complete: -1, _id: -1 },
 };
 
+const CREATED_DATE_EXPR = {
+  $ifNull: [
+    { $convert: { input: '$create_date', to: 'date', onError: null, onNull: null } },
+    {
+      $ifNull: [
+        { $convert: { input: '$created_at', to: 'date', onError: null, onNull: null } },
+        { $cond: [{ $eq: [{ $type: '$_id' }, 'objectId'] }, { $toDate: '$_id' }, new Date(0)] },
+      ],
+    },
+  ],
+};
+
+const STARTED_DATE_EXPR = {
+  $convert: { input: '$started_at', to: 'date', onError: null, onNull: null },
+};
+
+/**
+ * Queries `coll` with `filter`/`projection`/`offset`/`limit`. Date sorts normalize
+ * BSON Date, ISO string, and missing `create_date` (ObjectId timestamp fallback)
+ * so MongoDB's BSON type ordering doesn't scramble chronological results.
+ */
+function findSorted(
+  coll: any, filter: any, projection: any, sortParam: unknown, sorts: { [key: string]: any }, offset: number, limit: number,
+): Promise<any[]> {
+  const raw = String(sortParam || '-created');
+  const key = sorts[raw] ? raw : '-created';
+  if (key === 'created' || key === '-created' || key === 'started' || key === '-started') {
+    const dir = key.startsWith('-') ? -1 : 1;
+    const expr = key.endsWith('created') ? CREATED_DATE_EXPR : STARTED_DATE_EXPR;
+    const pipeline: any[] = [];
+    if (Object.keys(filter).length) pipeline.push({ $match: filter });
+    pipeline.push(
+      { $addFields: { _sort_ts: expr } },
+      { $sort: { _sort_ts: dir, _id: dir } },
+      { $skip: offset },
+      { $limit: limit },
+      { $project: { ...projection, _sort_ts: 0 } },
+    );
+    return coll.aggregate(pipeline).toArray();
+  }
+  return coll.find(filter, { projection }).sort(sorts[key]).skip(offset).limit(limit).toArray();
+}
+
 function ids(body: any): string[] {
   const out = Array.isArray(body && body.ids) ? body.ids.map(String).filter(Boolean) : [];
   if (!out.length || out.length > MAX_BULK) throw new HttpError(400, `ids must list 1-${MAX_BULK} run ids`);
@@ -142,10 +185,9 @@ export function createApiV1(ctx: Context): express.Router {
     const filter = and.length ? { $and: and } : {};
     const limit = intParam(req.query.limit, 50, 1, MAX_RUNS_PAGE);
     const offset = intParam(req.query.offset, 0, 0, 1e9);
-    const sort = SORTS[String(req.query.sort || '-created')] || SORTS['-created'];
     const jobs = db().collection('jobs');
     const [rows, total, queue] = await Promise.all([
-      jobs.find(filter, { projection: SUMMARY_PROJECTION }).sort(sort).skip(offset).limit(limit).toArray(),
+      findSorted(jobs, filter, SUMMARY_PROJECTION, req.query.sort, SORTS, offset, limit),
       jobs.countDocuments(filter),
       queuedPositions(),
     ]);
@@ -542,11 +584,10 @@ export function createApiV1(ctx: Context): express.Router {
     const filter = and.length ? { $and: and } : {};
     const limit = intParam(req.query.limit, 50, 1, MAX_MODELS_PAGE);
     const offset = intParam(req.query.offset, 0, 0, 1e9);
-    const sort = MODEL_SORTS[String(req.query.sort || '-created')] || MODEL_SORTS['-created'];
     const models = d.collection('models');
     const scope = robotId ? robotFilter(robotId) : {};
     const [rows, total, courseTypes, tasks] = await Promise.all([
-      models.find(filter, { projection: MODEL_ROW_PROJECTION }).sort(sort).skip(offset).limit(limit).toArray(),
+      findSorted(models, filter, MODEL_ROW_PROJECTION, req.query.sort, MODEL_SORTS, offset, limit),
       models.countDocuments(filter),
       robotId && isMjlab(ctx, robotId) ? Promise.resolve([]) : models.distinct('course_type', scope),
       robotId && !isMjlab(ctx, robotId) ? Promise.resolve([]) : models.distinct('task_id', scope),

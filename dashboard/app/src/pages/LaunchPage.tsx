@@ -132,6 +132,14 @@ export function LaunchPage() {
     navigate({ to: '/runs/new', search: { robot: id }, replace: true });
   };
 
+  const prevSelected = useRef(selected);
+  useEffect(() => {
+    if (prevSelected.current === selected) return;
+    prevSelected.current = selected;
+    if (selected) pickRobot(selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-8">
       <div>
@@ -431,17 +439,26 @@ function LaunchForm({ options: o, initial, source, onTemplate, onBlank }: {
                 <Field label="Curvature difficulty" error={err('curvature_difficulty_val')} hint="Blank = 0.">
                   <Input type="number" step="any" {...bindText('curvature_difficulty_val')} placeholder="0" />
                 </Field>
+                {(jt === 'TRAIN' || jt === 'DEMO') && (
+                  <Field
+                    label="Clip interval (steps)"
+                    error={err('clip_interval')}
+                    hint={jt === 'TRAIN' ? 'Overhead clip every N steps; blank or 0 = best evals only.' : 'Overhead clip every N steps; blank = 1000, 0 = off.'}
+                  >
+                    <Input type="number" min={0} {...bindText('clip_interval')} placeholder={jt === 'TRAIN' ? '0' : '1000'} />
+                  </Field>
+                )}
               </>
             )}
           </div>
-          {(jt === 'TRAIN') && (
+          {(jt === 'TRAIN' || (car && jt === 'DEMO')) && (
             <div className="flex flex-wrap gap-x-6 gap-y-2 px-4 pt-4 text-sm">
-              {car && (
+              {car && jt === 'TRAIN' && (
                 <Check checked={!!spec.skip_first_eval} onChange={(v) => set('skip_first_eval', v)}
                   label="Skip the two startup evals" title="Go straight to training; periodic evals still run." />
               )}
               <Check checked={spec.video !== false} onChange={(v) => set('video', v)}
-                label={car ? 'Clip of each eval' : 'Clip of each checkpoint'} />
+                label={car ? 'Save periodic & eval clips' : 'Clip of each checkpoint'} />
               <Check checked={spec.progress_video !== false} onChange={(v) => set('progress_video', v)} label="Progression video at the end" />
             </div>
           )}

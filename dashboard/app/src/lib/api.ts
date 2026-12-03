@@ -97,6 +97,7 @@ export interface LaunchSpec {
   demo_id?: string;
   demo_job_id?: string;
   skip_first_eval?: boolean;
+  clip_interval?: number | string | null;
   training_steps?: number | string | null;
   demo_step_budget?: number | string | null;
   location?: string;

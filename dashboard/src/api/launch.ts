@@ -90,6 +90,7 @@ export interface LaunchSpec {
   demo_id?: string;
   demo_job_id?: string;
   skip_first_eval?: boolean;
+  clip_interval?: number | null;
   training_steps?: number | null;
   demo_step_budget?: number | null;
   location?: string;
@@ -345,8 +346,12 @@ async function buildCar(spec: LaunchSpec, doc: any, cat: Catalog, c: Checker): P
 
   if (jt === 'TRAIN') {
     if (spec.skip_first_eval) doc.skip_first_eval = true;
+  }
+  if (jt === 'TRAIN' || jt === 'DEMO') {
     doc.video = spec.video !== false;
     doc.progress_video = spec.progress_video !== false;
+    const clipEvery = c.int(spec, 'clip_interval', 'Clip interval (steps)', 0);
+    if (clipEvery !== undefined) doc.clip_interval = clipEvery;
   }
 
   if (jt === 'EVAL') {
@@ -447,7 +452,12 @@ async function buildCar(spec: LaunchSpec, doc: any, cat: Catalog, c: Checker): P
 export function demoLabel(r: any): string {
   const desc = r.description || r.tfrecords_path || '(no description)';
   const n = r.num_demos == null ? '?' : r.num_demos;
-  return `${desc} \u2014 ${n} demos${r.course ? ', ' + r.course : ''}`;
+  const id = r && r._id != null ? String(r._id).slice(-8) : '';
+  const run = r && r.source_job_id && !String(desc).includes(String(r.source_job_id))
+    ? `run ${String(r.source_job_id).slice(-8)}`
+    : '';
+  const ids = [id, run].filter(Boolean).join(', ');
+  return `${desc} \u2014 ${n} demos${r.course ? ', ' + r.course : ''}${ids ? ' \u00b7 ' + ids : ''}`;
 }
 
 /**
@@ -490,6 +500,7 @@ export function specFromJob(job: any, robot: Robot | undefined): LaunchSpec {
       demo_id: pick('demo_id') != null ? String(job.demo_id) : undefined,
       demo_job_id: job.demo_id ? undefined : pick('demo_job_id'),
       skip_first_eval: !!job.skip_first_eval,
+      clip_interval: pick('clip_interval'),
       training_steps: job.job_type === 'TRAIN' ? undefined : pick('training_steps'),
       demo_step_budget: pick('demo_step_budget'),
       location: pick('location'),

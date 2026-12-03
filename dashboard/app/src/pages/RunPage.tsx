@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, Ban, Check, Copy, GitCompareArrows, RotateCcw, Trophy, Waypoints } from 'lucide-react';
 import { compareSearch } from './ComparePage';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CurriculumStatusBadge } from '../components/curricula/CurriculumBits';
 import { confirmDialog, toast } from '../components/feedback';
 import { LogsTab } from '../components/run/LogsTab';
@@ -12,6 +12,7 @@ import { RunActions } from '../components/run/RunActions';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
 import { api, keys, type CurriculumRunInfo, type Run } from '../lib/api';
+import { useSelectedRobot } from '../lib/robots';
 import { robotUi } from '../robots';
 import { cn, formatNumber, runDuration, shortId } from '../lib/utils';
 
@@ -163,10 +164,22 @@ function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>
         <Stat label="Progress" sub={<Progress value={run.percent_complete} />}>
           {run.percent_complete != null ? `${formatNumber(run.percent_complete, 1)}%` : '—'}
         </Stat>
-        <Stat label="Iteration" sub={run.budget != null ? `of ${formatNumber(run.budget, 0)}` : undefined}>
+        <Stat
+          label={run.job_type === 'DEMO' ? 'Steps' : 'Iteration'}
+          sub={run.budget != null ? `of ${formatNumber(run.budget, 0)}` : undefined}
+        >
           {formatNumber(run.iteration, 0)}
         </Stat>
-        <Stat label="Mean reward" sub={run.mean_episode_length != null ? `episode length ${formatNumber(run.mean_episode_length, 0)}` : undefined}>
+        <Stat
+          label={run.job_type === 'DEMO' ? 'Score' : 'Mean reward'}
+          sub={
+            run.mean_episode_length != null
+              ? `episode length ${formatNumber(run.mean_episode_length, 0)}`
+              : run.job_type === 'DEMO'
+                ? 'rolling mean episode return'
+                : undefined
+          }
+        >
           {formatNumber(run.mean_reward)}
         </Stat>
         <Stat label="Duration" sub={run.started_at ? `started ${new Date(run.started_at).toLocaleString()}` : 'not started'}>
@@ -176,11 +189,16 @@ function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>
       {run.job_type === 'EVAL' && evalResults && <EvalResultsCard run={run} evalResults={evalResults} />}
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <Card className="pb-4">
-          <CardHeader title="Learning curve" description="Smoothed; the Metrics tab has every curve." />
+          <CardHeader
+            title={run.job_type === 'DEMO' ? 'Demo score' : 'Learning curve'}
+            description={run.job_type === 'DEMO'
+              ? 'Rolling mean episode return from the reward design.'
+              : 'Smoothed; the Metrics tab has every curve.'}
+          />
           <div className="px-4 pt-3"><HeadlineChart run={run} height={240} /></div>
         </Card>
         <Card className="pb-4">
-          <CardHeader title="Latest video" />
+          <CardHeader title="Latest video" description={run.job_type === 'DEMO' ? 'Periodic overhead clips while collecting.' : undefined} />
           <div className="px-4 pt-3"><LatestClip run={run} /></div>
         </Card>
       </div>
@@ -273,6 +291,14 @@ export function RunPage() {
   const { runId } = useParams({ strict: false }) as { runId: string };
   const search = useSearch({ strict: false }) as { tab?: RunTab };
   const tab: RunTab = search.tab ?? 'overview';
+  const [selectedRobot] = useSelectedRobot();
+  const navigate = useNavigate();
+  const prevRobot = useRef(selectedRobot);
+  useEffect(() => {
+    if (prevRobot.current === selectedRobot) return;
+    prevRobot.current = selectedRobot;
+    navigate({ to: '/runs' });
+  }, [selectedRobot, navigate]);
   const { data, isLoading, error } = useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
 
   if (isLoading) return <div className="grid place-items-center py-24"><Spinner /></div>;

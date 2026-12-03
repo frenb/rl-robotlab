@@ -426,6 +426,9 @@ export const createServer = (config): express.Application => {
       res.status(500).json({ error: String(err && ((err as any).message || err)) });
       return;
     }
+    if (req.body && typeof req.body === 'object' && !Array.isArray(req.body) && !req.body.create_date) {
+      req.body.create_date = new Date().toISOString();
+    }
     dbo.collection("jobs").insertOne(req.body,function(err, result) {
       if (err) { console.error('add_job failed:', err); res.status(500).json({ error: String(err && (err.message || err)) }); return; }
       res.json(result)

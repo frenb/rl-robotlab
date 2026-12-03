@@ -144,6 +144,15 @@ test('mjlab TRAIN and EVAL', async () => {
   assert.strictEqual(ev.doc.gym_name, 'Jump');
   const badType = await buildJob({ robot: 'openbeni', job_type: 'DEMO' }, CAT, NOW);
   assert.ok(badType.errors.job_type);
+
+  const demo = await buildJob({
+    robot: 'roboracer', job_type: 'DEMO', gym_id: 'g-car', course_type: 'donut_camera',
+    budget: 5000, clip_interval: '250',
+  }, CAT, NOW);
+  assert.ok(demo.ok, JSON.stringify(demo.errors));
+  assert.strictEqual(demo.doc.video, true);
+  assert.strictEqual(demo.doc.progress_video, true);
+  assert.strictEqual(demo.doc.clip_interval, 250);
 });
 
 test('a clone rebuilds its source, minus run state and curriculum links', async () => {
