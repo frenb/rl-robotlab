@@ -42,28 +42,23 @@ def tfrecords_dir_for_job(job_id):
     return "/tfrecords/job_" + str(job_id)
 
 
-def count_demos(path):
-    """Return (episodes, steps) for every TFRecord file in ``path``.
+def count_demos_files(files):
+    """Return (episodes, steps) across an explicit list of TFRecord file paths.
 
     Episodes are the rows whose ``next_step_type`` is LAST. Records written
     before that feature existed only carry ``discount``, which is 0 on a
-    crash, so for those directories the count is crash-ended episodes and
-    misses any episode that ended on the goal cap.
+    crash, so for those files the count is crash-ended episodes and misses
+    any episode that ended on the goal cap.
     """
     import tensorflow as tf
 
-    if not os.path.isdir(path):
-        return 0, 0
-    files = sorted(
-        os.path.join(path, f) for f in os.listdir(path)
-        if os.path.isfile(os.path.join(path, f)))
     if not files:
         return 0, 0
     spec = {
         "next_step_type": tf.io.VarLenFeature(tf.int64),
         "discount": tf.io.VarLenFeature(tf.float32),
     }
-    ds = (tf.data.TFRecordDataset(files)
+    ds = (tf.data.TFRecordDataset(list(files))
           .batch(8192)
           .map(lambda s: (tf.shape(s)[0], tf.io.parse_example(s, spec))))
     steps = lasts = has_step_type = zero_discounts = 0
@@ -75,6 +70,16 @@ def count_demos(path):
         zero_discounts += int(tf.reduce_sum(
             tf.cast(tf.equal(parsed["discount"].values, 0.0), tf.int32)))
     return (lasts if has_step_type else zero_discounts), steps
+
+
+def count_demos(path):
+    """Return (episodes, steps) for every TFRecord file in ``path``."""
+    if not os.path.isdir(path):
+        return 0, 0
+    files = sorted(
+        os.path.join(path, f) for f in os.listdir(path)
+        if os.path.isfile(os.path.join(path, f)))
+    return count_demos_files(files)
 
 
 def collection_completed_at(path):

@@ -164,6 +164,7 @@ from envs import make_env
 from replay import (make_local_replay, has_image_observation,
                     checkpoint_allows_uint8_images)
 import collect_training_data
+import demo_resume
 import demos_registry
 from rollout_viz import get_viz
 import logging
@@ -1130,6 +1131,80 @@ def _append_eval_curve(job_id, step, avg_return, avg_ep_len):
             f.write(f"{int(step)},{r},{e}\n")
     except Exception:  # noqa: BLE001 - logging must never disturb eval
         pass
+
+
+class DemoLiveStats:
+    """Live DEMO score for the Runs overview: mean episode return (reward),
+    mean episode length, TensorBoard curves under /tmp/active/<id>/demo/, and
+    job.training_steps / mean_reward / mean_episode_length for the KPI cards.
+    """
+
+    WINDOW = 30
+
+    def __init__(self, job_id, initial_returns=None, initial_lengths=None, initial_step=0):
+        self.job_id = job_id
+        self.returns = list(initial_returns or [])
+        self.lengths = list(initial_lengths or [])
+        self.goals = 0
+        self._writer = None
+        self._last_flush_step = int(initial_step) - 25
+        try:
+            d = os.path.join("/tmp/active", str(job_id), "demo")
+            os.makedirs(d, exist_ok=True)
+            self._writer = tf.summary.create_file_writer(d)
+        except Exception as e:  # noqa: BLE001
+            print(f"demo stats: TensorBoard writer failed (non-fatal): {e}", flush=True)
+
+    @staticmethod
+    def _as_float(reward):
+        try:
+            if hasattr(reward, "numpy"):
+                reward = reward.numpy()
+            return float(np.asarray(reward).reshape(-1)[0])
+        except Exception:  # noqa: BLE001
+            return 0.0
+
+    def on_step_reward(self, reward):
+        return self._as_float(reward)
+
+    def on_episode(self, ep_return, ep_len, step, goals_this_episode=0):
+        self.returns.append(float(ep_return))
+        self.lengths.append(int(ep_len))
+        self.goals += int(goals_this_episode or 0)
+        recent_r = self.returns[-self.WINDOW:]
+        recent_l = self.lengths[-self.WINDOW:]
+        mean_r = sum(recent_r) / len(recent_r)
+        mean_l = sum(recent_l) / float(len(recent_l))
+        try:
+            if self._writer is not None:
+                with self._writer.as_default():
+                    tf.summary.scalar("mean_reward", mean_r, step=int(step))
+                    tf.summary.scalar("mean_episode_length", mean_l, step=int(step))
+                    tf.summary.scalar("episode_return", float(ep_return), step=int(step))
+                self._writer.flush()
+        except Exception as e:  # noqa: BLE001
+            print(f"demo stats: summary write failed (non-fatal): {e}", flush=True)
+        self.flush_job(step, mean_r, mean_l, force=True)
+
+    def flush_job(self, step, mean_r=None, mean_l=None, force=False):
+        step = int(step)
+        if not force and step - self._last_flush_step < 25:
+            return
+        self._last_flush_step = step
+        if mean_r is None and self.returns:
+            recent_r = self.returns[-self.WINDOW:]
+            mean_r = sum(recent_r) / len(recent_r)
+        if mean_l is None and self.lengths:
+            recent_l = self.lengths[-self.WINDOW:]
+            mean_l = sum(recent_l) / float(len(recent_l))
+        try:
+            update_job(self.job_id, step, "training_steps")
+            if mean_r is not None:
+                update_job(self.job_id, float(mean_r), "mean_reward")
+            if mean_l is not None:
+                update_job(self.job_id, float(mean_l), "mean_episode_length")
+        except Exception as e:  # noqa: BLE001
+            print(f"demo stats: job update failed (non-fatal): {e}", flush=True)
 
 
 class CurriculumScheduler:
@@ -2808,6 +2883,12 @@ def main(
 
     env_step_metric = py_metrics.EnvironmentSteps()
     print("number of steps: " + str(env_step_metric.result()))
+    # Overhead-camera clips: recorded on new-best evals (and periodically every
+    # clip_interval train steps when clip_interval > 0; rl_agent/car_clips.py).
+    from car_clips import CarClips, DEFAULT_TRAIN_CLIP_INTERVAL
+    car_clips = CarClips(
+        eval_env, job_id, db, collect_env=env,
+        default_interval=DEFAULT_TRAIN_CLIP_INTERVAL)
     _jsrl_collect_policy = None
     if _jsrl_curriculum is not None:
         _jsrl_collect_policy = jsrl.JsrlPolicy(_jsrl_guide_policy, collect_policy)
@@ -2818,7 +2899,7 @@ def main(
         steps_per_run=1,
         metrics=actor.collect_metrics(10),
         summary_dir=train_dir,
-        observers=[rb_observer, env_step_metric]
+        observers=[rb_observer, env_step_metric, car_clips.observe_collect]
                   + ([_jsrl_train_gate] if _jsrl_train_gate is not None else []))
 
     # On resume, re-seed the cumulative counters (EnvironmentSteps /
@@ -2830,9 +2911,6 @@ def main(
                               num_envs=num_envs, env_step_metric=env_step_metric)
 
     _phase("learner+eval_actor build")
-    # Overhead-camera clip of each eval's first episode.
-    from car_clips import CarClips
-    car_clips = CarClips(eval_env, job_id, db)
     eval_actor = actor.Actor(
         eval_env,
         eval_policy,
@@ -3501,6 +3579,9 @@ def main(
         print(f"TRAIN begin: iter={curr_iteration + 1}/{num_iterations} "
               f"train_step={train_step_before}", flush=True)
 
+        if not car_clips.recording and car_clips.due(train_step_before):
+            car_clips.start_periodic()
+
         collect_start = time.time()
         collect_actor.run()
         collect_elapsed = time.time() - collect_start
@@ -3514,6 +3595,9 @@ def main(
 
         train_iter_elapsed = time.time() - train_iter_start
         step = agent_learner.train_step_numpy
+        if car_clips.periodic_ready():
+            car_clips.stop()
+            car_clips.save_periodic(int(step))
         # Accrue training wall-clock toward the eval time budget (Section: the
         # time-budgeted eval gate below decides when enough train time has
         # passed to justify the next eval).
@@ -3641,6 +3725,9 @@ def main(
             # episodes of the most recently completed eval). Only the eval env
             # drives Unity between these two reads (collection is paused during
             # eval), so the delta is eval-only even in single-env runs.
+            if car_clips.recording:
+                car_clips.stop()
+                car_clips.save_periodic(int(step))
             try:
                 _eval_ctr_before = read_course_raw_counters(eval_env)
             except Exception:  # noqa: BLE001
@@ -3779,6 +3866,8 @@ def main(
             if step >= min_write_step and is_new_max_avg: # step % write_policy_interval == 0
                 _save_best_model(step, metrics)
                 saved_checkpoint = True
+            elif car_clips.due(int(step)):
+                car_clips.save_periodic(int(step), avg_return=float(current_avg_return))
 
             eval_cycle_elapsed = time.time() - eval_cycle_start
             # Feed the eval duration back into the time budget and reset the
@@ -3799,6 +3888,9 @@ def main(
             print('step = {0}: loss = {1}'.format(step, loss_info.loss.numpy()))
         curr_iteration=curr_iteration+1
     print("Training completed")
+    if car_clips.recording:
+        car_clips.stop()
+        car_clips.save_periodic(int(train_step.numpy()))
     # If we trained all the way to the target step (normal completion or
     # an already-complete resume), stamp percent_complete=100 so the Jobs
     # tab matches the imminent DONE flip. A pause/cancel breaks out with
@@ -5208,6 +5300,10 @@ def do_job(job, num_envs=1):
     _is_train_resume = (
         job.get("job_type") == "TRAIN"
         and _detect_resume_for_train_job(job))
+    _is_demo_resume = (
+        job.get("job_type") == "DEMO"
+        and demo_resume.detect_resume_for_demo_job(job))
+    _is_job_resume = _is_train_resume or _is_demo_resume
 
     update_job(job["_id"], "IN_PROGRESS")
 
@@ -5226,17 +5322,16 @@ def do_job(job, num_envs=1):
     #     progress from a previous failed run.
     #   * Resume (either explicit Pause/Resume cycle OR crash recovery
     #     where the trainer just came back up against an IN_PROGRESS
-    #     job with a Learner checkpoint on disk): preserve the prior
-    #     percent so the Jobs-tab progress bar picks up where the
-    #     operator left it. The training loop's first iteration will
-    #     refresh it from the restored train_step.
-    if not _is_train_resume:
+    #     job with a Learner checkpoint or DEMO TFRecords on disk):
+    #     preserve the prior percent so the Jobs-tab progress bar picks up
+    #     where the operator left it.
+    if not _is_job_resume:
         update_job(job["_id"], 0, "percent_complete")
     else:
         print(
             f"do_job: preserving percent_complete on resume of "
             f"{job['_id']} (paused_at_step={job.get('paused_at_step')}, "
-            f"pickup_status={job.get('status')!r}); first training-loop "
+            f"pickup_status={job.get('status')!r}); first loop "
             f"update will refresh it.",
             flush=True)
     # Stamp trainer git provenance on the job at pickup so a job
@@ -5269,7 +5364,7 @@ def do_job(job, num_envs=1):
     # paused gap). A future "active training time" metric could subtract
     # the PAUSED windows, but for now total wall-clock-since-first-run is
     # the natural meaning for a resumed job.
-    if not _is_train_resume:
+    if not _is_job_resume:
         update_job(job["_id"], datetime.datetime.now(datetime.timezone.utc), "started_at")
     #Move all data for jobs with _id = job["_id"] from /tmp to /jobsdata
     job_type = job["job_type"]
@@ -5361,6 +5456,44 @@ def do_job(job, num_envs=1):
             print("do_job: DEMO records the course default reward "
                   "(no reward_design_id)", flush=True)
 
+        root_dir = demos_registry.tfrecords_dir_for_job(job["_id"])
+        _active_demo_dir = os.path.join("/tmp/active", str(job["_id"]), "demo")
+        from car_clips import CarClips
+        _demo_clips = CarClips(_demo_envs[0], job["_id"], db)
+        if _is_demo_resume:
+            if job.get("paused_at_step") is not None:
+                try:
+                    db.jobs.update_one(
+                        {"_id": job["_id"]},
+                        {"$unset": {"paused_at_step": ""}})
+                except Exception as _e:  # noqa: BLE001
+                    print(f"do_job: failed to clear paused_at_step on DEMO resume: {_e}",
+                          flush=True)
+            _saved_steps = demo_resume.total_saved_steps(root_dir, gym_index=0)
+            _saved_state = demo_resume.load_state(root_dir)
+            _demo_step_counter = [_saved_steps]
+            _demo_clips.seed_existing(_saved_steps)
+            _demo_stats = DemoLiveStats(
+                job["_id"],
+                initial_returns=_saved_state.get("returns"),
+                initial_lengths=_saved_state.get("lengths"),
+                initial_step=_saved_steps)
+            print(f"do_job: resuming DEMO {job['_id']} from {_saved_steps} saved steps "
+                  f"at {root_dir}", flush=True)
+        else:
+            demo_resume.clear_demo_artifacts(
+                root_dir, clips_dir=_demo_clips.dir, active_demo_dir=_active_demo_dir)
+            try:
+                db.jobs.update_one(
+                    {"_id": job["_id"]},
+                    {"$set": {"videos": [], "training_steps": 0},
+                     "$unset": {"progress_video": "", "progress_gif": "", "paused_at_step": ""}})
+            except Exception as _e:  # noqa: BLE001
+                print(f"do_job: DEMO fresh cleanup job update failed (non-fatal): {_e}",
+                      flush=True)
+            _demo_step_counter = [0]
+            _demo_stats = DemoLiveStats(job["_id"])
+
         def _collect_on_all_gyms(num_episodes, batch_number, stage=None,
                                   num_stages=None, goal_budget=None,
                                   step_budget=None, progress_base=0.0,
@@ -5379,32 +5512,47 @@ def do_job(job, num_envs=1):
             Returns True if any gym stopped because the job was cancelled.
             """
             _gym_frac = [0.0] * len(_demo_envs)
+            _gym_lower = str(job.get("gym_name") or "").lower()
             # The real2sim fence track needs the wall-follower expert at the
             # 17-degree steering limit (see _WallFollower).
-            _wall_follow = "real2sim" in str(job.get("gym_name") or "").lower()
+            _wall_follow = "real2sim" in _gym_lower
+            _world_scale = 1.0 if "mujoco" in _gym_lower else 17.6
 
             def _on_progress(_gi, _frac):
                 _gym_frac[_gi] = _frac
                 _pct = 100.0 * (progress_base + progress_span
                                 * sum(_gym_frac) / len(_gym_frac))
                 update_job(job["_id"], round(_pct, 2), "percent_complete")
+                if _gi == 0:
+                    _demo_stats.flush_job(_demo_step_counter[0])
 
+            _skip_crashed = not bool(job.get("keep_crashed_demos"))
             if len(_demo_envs) == 1:
                 return collect_expert_demos(
                     _demo_envs[0], num_episodes, job["_id"],
                     batch_number=batch_number, stage=stage,
                     num_stages=num_stages, goal_budget=goal_budget,
                     gym_index=0, step_budget=step_budget,
-                    on_progress=_on_progress, wall_follow=_wall_follow)
-            _cancelled = [False] * len(_demo_envs)
+                    on_progress=_on_progress, wall_follow=_wall_follow,
+                    world_scale=_world_scale,
+                    car_clips=_demo_clips, step_counter=_demo_step_counter,
+                    live_stats=_demo_stats, resume=_is_demo_resume,
+                    skip_crashed_episodes=_skip_crashed)
+            _outcomes = ["finished"] * len(_demo_envs)
 
             def _run(_gi, _gym_env):
-                _cancelled[_gi] = collect_expert_demos(
+                _outcomes[_gi] = collect_expert_demos(
                     _gym_env, num_episodes, job["_id"],
                     batch_number=batch_number, stage=stage,
                     num_stages=num_stages, goal_budget=goal_budget,
                     gym_index=_gi, step_budget=step_budget,
-                    on_progress=_on_progress, wall_follow=_wall_follow)
+                    on_progress=_on_progress, wall_follow=_wall_follow,
+                    world_scale=_world_scale,
+                    car_clips=_demo_clips if _gi == 0 else None,
+                    step_counter=_demo_step_counter if _gi == 0 else None,
+                    live_stats=_demo_stats if _gi == 0 else None,
+                    resume=_is_demo_resume,
+                    skip_crashed_episodes=_skip_crashed)
 
             _threads = [
                 threading.Thread(
@@ -5416,7 +5564,11 @@ def do_job(job, num_envs=1):
                 _t.start()
             for _t in _threads:
                 _t.join()
-            return any(_cancelled)
+            if "cancelled" in _outcomes:
+                return "cancelled"
+            if "paused" in _outcomes:
+                return "paused"
+            return "finished"
 
         # Optional curriculum-spread collection: if the job references an
         # experiment_design with curriculum_stages (the same field TRAIN jobs
@@ -5441,38 +5593,12 @@ def do_job(job, num_envs=1):
             if _demo_ed_doc and _demo_ed_doc.get("curriculum_stages"):
                 _demo_curriculum_stages = _demo_ed_doc["curriculum_stages"]
 
-        _demo_cancelled = False
+        _demo_outcome = "finished"
         if _demo_curriculum_stages:
             n_stages = len(_demo_curriculum_stages)
             _start_stage = min(max(demo_start_stage, 0), n_stages - 1)
             _stages_to_run = n_stages - _start_stage
-            # Budget is GOALS REACHED per stage, not raw episode count
-            # (changed 2026-07-20 - see collect_expert_demos' goal_budget
-            # docstring). A fixed episode count made per-stage wall-clock
-            # time wildly unpredictable once episode length became
-            # policy-dependent: a well-driving car can now survive
-            # thousands of steps/episode instead of crashing quickly, so
-            # "12,500 episodes" that used to take a few hours could take
-            # months at the new, much healthier episode-survival rate.
-            # Goals reached is a direct measure of how much useful demo
-            # data was actually collected, independent of how long each
-            # episode happens to last.
-            #
-            # Fixed per-stage goal target (2026-07-20, same day): was
-            # `num_iterations // _stages_to_run` (e.g. 12,500/stage from a
-            # 50,000 total) - at the observed ~800-850 goals/hour collection
-            # rate that meant ~14.5 hours per stage, far longer than
-            # intended. Replaced with a flat GOALS_PER_STAGE constant so
-            # stage transitions happen at a predictable, short cadence
-            # (~100 goals / ~800/hr =~ 7-8 minutes/stage) regardless of
-            # num_iterations, which no longer has any effect on DEMO
-            # curriculum timing.
             GOALS_PER_STAGE = 100
-            # Episode-count safety cap so a policy that can't reach goals
-            # at all (or only very rarely) can't collect forever - see
-            # collect_expert_demos' goal_budget docstring. Generous: at
-            # even a very poor ~50 steps/episode this still allows 5M+
-            # steps before the cap alone would stop a stage.
             _episode_safety_cap = 100000
             print(
                 f"do_job: DEMO collecting across {n_stages} curriculum "
@@ -5499,12 +5625,12 @@ def do_job(job, num_envs=1):
                     f"corner_radius={_cr}, curvature_difficulty={_cd}, "
                     f"chicanes(N/E/S/W)={_ch_n}/{_ch_e}/{_ch_s}/{_ch_w}, "
                     f"goal_budget={_n_goals}/gym x {demo_num_gyms} gym(s)", flush=True)
-                _demo_cancelled = _collect_on_all_gyms(
+                _demo_outcome = _collect_on_all_gyms(
                     _episode_safety_cap, batch_number=_stage_idx,
                     stage=_stage_idx, num_stages=n_stages, goal_budget=_n_goals,
                     progress_base=(_stage_idx - _start_stage) / _stages_to_run,
                     progress_span=1.0 / _stages_to_run)
-                if _demo_cancelled:
+                if _demo_outcome != "finished":
                     break
         else:
             # No curriculum on the referenced experiment design (or none
@@ -5538,16 +5664,26 @@ def do_job(job, num_envs=1):
             if _demo_step_budget:
                 print(f"do_job: DEMO step_budget={_demo_step_budget}/gym",
                       flush=True)
-            _demo_cancelled = _collect_on_all_gyms(
+            _demo_outcome = _collect_on_all_gyms(
                 num_iterations, batch_number=0, goal_budget=_demo_goal_budget,
                 step_budget=_demo_step_budget)
 
-        root_dir = "/tfrecords/job_" + str(job["_id"])
-        if _demo_cancelled:
+        if _demo_outcome == "paused":
+            _demo_clips.progress_on = False
+            _demo_clips.finish()
+            update_job(job["_id"], int(_demo_step_counter[0]), "paused_at_step")
+            update_job(job["_id"], int(_demo_step_counter[0]), "training_steps")
+            update_job(job["_id"], "PAUSED")
+            print(f"do_job: DEMO {job['_id']} paused at step {_demo_step_counter[0]} "
+                  f"(completed episodes flushed to {root_dir})", flush=True)
+        elif _demo_outcome == "cancelled":
+            _demo_clips.progress_on = False
+            _demo_clips.finish()
             print(f"do_job: DEMO {job['_id']} cancelled - not registering "
                   f"{root_dir} on the Demos tab and skipping BC training",
                   flush=True)
         else:
+            _demo_clips.finish()
             update_job(job["_id"], 100.0, "percent_complete")
             # Registered before BC so the collected demos show up on the Demos
             # tab even if BC training afterwards fails.
@@ -6975,10 +7111,25 @@ class _WallFollower:
     CRUISE_SPEED = 2.0   # straight-line target speed
     MIN_MOVE = 0.02      # per-step displacement below which the heading is held
 
-    def __init__(self, outer_left=True):
+    def __init__(self, outer_left=True, world_scale=17.6):
         # The home track runs clockwise, so every corner is a right turn and
         # the outer wall is on the left; outer_left=False mirrors everything.
         self.side = 1.0 if outer_left else -1.0
+        self._base_scale = 17.6
+        self._scale = float(world_scale) / self._base_scale
+        if abs(self._scale - 1.0) > 1e-4:
+            s = self._scale
+            self.GAP = 0.22
+            self.TRIGGER = 0.90
+            self.KP = 0.4 / s
+            self.LOOK = 5.0 * s
+            self.EXIT_FWD = 20.0 * s
+            self.INNER_CLEAR = max(0.05, 0.6 * s)
+            self.INNER_MIN_LOCK = 0.55
+            self.BODY_EXTENT = {k: v * s for k, v in self.BODY_EXTENT.items()}
+            self.BRAKE_FROM = 15.0 * s
+            self.MIN_MOVE = 0.02 * s
+            self.CRUISE_SPEED = 0.75
         self.reset_episode()
 
     def reset_episode(self):
@@ -7062,7 +7213,10 @@ class _WallFollower:
 def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
                          stage=None, num_stages=None, goal_budget=None,
                          flush_every_n_steps=5000, gym_index=0,
-                         step_budget=None, on_progress=None, wall_follow=False):
+                         step_budget=None, on_progress=None, wall_follow=False,
+                         world_scale=17.6, car_clips=None, step_counter=None,
+                         live_stats=None, resume=False,
+                         skip_crashed_episodes=True):
     """Collects expert demonstrations and returns a dataset of trajectories.
 
     ``wall_follow`` steers with _WallFollower (the real2sim fence track)
@@ -7149,23 +7303,58 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
     num_trajectories=0
     crashes=0
     goal_cap_ends=0
+    total_steps_taken=0
+    dropped_crash_steps=0
+    _dropped_goals=0
+    consecutive_crashes=0
     sub_batch=0
+    _goals_restored = 0
+    _restored_episodes = 0
+    if resume:
+        _rinfo = demo_resume.batch_resume_info(folder_name, batch_number, gym_index)
+        if _rinfo["done"]:
+            print(f"t={_ts()} batch {batch_number} already completed on disk; skipping", flush=True)
+            return "finished"
+        num_trajectories = _rinfo["steps"]
+        sub_batch = _rinfo["next_sub_batch"]
+        _restored_episodes = _rinfo["episodes"]
+        _goals_restored = _rinfo["goals"]
+        if num_trajectories or sub_batch:
+            print(f"t={_ts()} restoring batch {batch_number}: episodes={_restored_episodes}, "
+                  f"steps={num_trajectories}, goals={_goals_restored}, next_sub_batch={sub_batch}",
+                  flush=True)
 
-    def _flush_trajectories_to_disk():
+    def _goals_so_far_total():
+        return max(0, _goals_restored + (
+            getattr(getattr(environment, 'course', None), 'goals_per_episode_total', 0)
+            - _goals_at_call_start) - _dropped_goals)
+
+    def _flush_trajectories_to_disk(done=False):
         """Writes the current in-memory `trajectories` buffer to its own
         numbered file and clears it - see flush_every_n_steps docstring
-        above. No-op on an empty buffer (nothing to write, e.g. called at
-        the end of a stage that just flushed on its last step already)."""
+        above. Records state beside the directory so a restart or pause/resume
+        continues at ``sub_batch`` instead of overwriting existing files."""
         nonlocal trajectories, sub_batch
-        if not trajectories:
-            return
-        path = (folder_name + "/" + zero_pad_integer(batch_number, 6) + "_g"
-                + str(gym_index) + "_" + zero_pad_integer(sub_batch, 4)
-                + "trajectories.tfrecord")
-        print(f"t={_ts()} flushing {len(trajectories)} steps to {path}", flush=True)
-        write_trajectories_to_file(trajectories, path)
-        trajectories = []
-        sub_batch += 1
+        wrote = bool(trajectories)
+        if trajectories:
+            path = (folder_name + "/" + zero_pad_integer(batch_number, 6) + "_g"
+                    + str(gym_index) + "_" + zero_pad_integer(sub_batch, 4)
+                    + "trajectories.tfrecord")
+            print(f"t={_ts()} flushing {len(trajectories)} steps to {path}", flush=True)
+            write_trajectories_to_file(trajectories, path)
+            trajectories = []
+            sub_batch += 1
+        if wrote or done:
+            try:
+                demo_resume.record_batch(
+                    folder_name, batch_number, gym_index,
+                    episodes=episode_idx, steps=num_trajectories,
+                    goals=_goals_so_far_total(), next_sub_batch=sub_batch,
+                    done=done,
+                    returns=(live_stats.returns[-live_stats.WINDOW:] if live_stats else None),
+                    lengths=(live_stats.lengths[-live_stats.WINDOW:] if live_stats else None))
+            except Exception as _e:  # noqa: BLE001 - state write must never break collection
+                print(f"t={_ts()} demo state write failed (non-fatal): {_e}", flush=True)
     # NOTE: do NOT reassign `batch_number` here - it's a parameter (the
     # output-file index for multi-stage/curriculum demo collection). This used
     # to shadow the argument with a local 0, so every call silently wrote to
@@ -7299,6 +7488,13 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
     # control can't see coming. Final target_speed is whichever constraint (this
     # one, or the existing curvature-based one) is more restrictive right now.
     GOAL_BRAKE_ZONE_DIST = 12.0  # meters - distance-to-goal at which proximity braking starts kicking in
+    if abs(float(world_scale) - 17.6) > 1e-3:
+        _s = float(world_scale) / 17.6
+        MAX_SPEED = 1.0
+        MIN_SPEED = 0.35
+        ACCEL_STEP = 2e-2
+        GOAL_BRAKE_ZONE_DIST = 12.0 * _s
+        base_force = 0.55
     DEMO_CANCEL_CHECK_EVERY_N_STEPS = 100  # ~7s of driving between job-status lookups
     # SECOND units-confusion bug found alongside the reset_every_n_episodes
     # one below (2026-07-19): this loop used to ALSO break out of both the
@@ -7327,11 +7523,15 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
     # in progress always finishes naturally.
     _course = getattr(environment, 'course', None)
     _goals_at_call_start = getattr(_course, 'goals_per_episode_total', 0)
-    episode_idx = 0
-    wall_follower = _WallFollower() if wall_follow else None
-    # Episodes can run thousands of steps, so the dashboard's DONE/cancel is
-    # polled mid-episode. A pause has no resume path for DEMO, so it stops too.
-    cancelled = False
+    episode_idx = _restored_episodes
+    wall_follower = _WallFollower(world_scale=world_scale) if wall_follow else None
+    stop_reason = None
+    ep_return = 0.0
+    ep_len = 0
+    ep_goals_at_start = getattr(_course, 'goals_per_episode_total', 0)
+    ep_start_idx = 0
+    ep_start_steps = num_trajectories
+    ep_start_counter = step_counter[0] if step_counter is not None else 0
 
     def _report_progress():
         # Fraction of whichever stop condition is closest to firing.
@@ -7341,18 +7541,15 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
         if step_budget:
             fracs.append(num_trajectories / step_budget)
         if goal_budget:
-            fracs.append((getattr(_course, 'goals_per_episode_total', 0)
-                          - _goals_at_call_start) / goal_budget)
+            fracs.append(_goals_so_far_total() / goal_budget)
         try:
             on_progress(gym_index, min(1.0, max(fracs)))
         except Exception as _e:  # noqa: BLE001 - progress must never break collection
             print(f"t={_ts()} demo progress update failed: {_e}", flush=True)
 
-    while episode_idx < num_episodes and not cancelled:
+    while episode_idx < num_episodes and not stop_reason:
         if goal_budget is not None:
-            _goals_so_far = (
-                getattr(_course, 'goals_per_episode_total', 0)
-                - _goals_at_call_start)
+            _goals_so_far = _goals_so_far_total()
             if _goals_so_far >= goal_budget:
                 print(
                     f"t={_ts()} goal_budget {goal_budget} reached "
@@ -7365,6 +7562,9 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
             print(f"t={_ts()} step_budget {step_budget} reached "
                   f"({num_trajectories} steps) - stopping", flush=True)
             break
+        ep_start_idx = len(trajectories)
+        ep_start_steps = num_trajectories
+        ep_start_counter = step_counter[0] if step_counter is not None else 0
         episode_idx += 1
         environment.reset()
         if wall_follower is not None:
@@ -7375,24 +7575,22 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
         # this only matters for the very first action sent each episode
         # (before any observation exists).
         action_steering_angle = np.float32(0)
+        ep_return = 0.0
+        ep_len = 0
+        ep_goals_at_start = getattr(_course, 'goals_per_episode_total', 0)
         while not environment._episode_ended:
-            # NOTE (2026-07-19): this loop used to force an unconditional
-            # environment.reset() every 1000 STEPS (a stale "reset_every_n_
-            # episodes" counter that was actually checked against a
-            # cumulative step count, not an episode count - see git history
-            # of this function). That silently cut off any episode that
-            # survived past 1000 steps and reset the car with no crash
-            # logged, which is exactly the "car position resetting without
-            # collisions" behavior reported once the steering-gain fix (see
-            # K_STEERING above) started letting episodes actually survive
-            # that long. Removed - episodes now end only via the natural
-            # environment._episode_ended signal (crash, see donut_course.py
-            # has_failed()).
-            if num_trajectories % DEMO_CANCEL_CHECK_EVERY_N_STEPS == 0:
-                if _get_job_lifecycle_state(job_id) != 'continue':
-                    cancelled = True
+            if total_steps_taken % DEMO_CANCEL_CHECK_EVERY_N_STEPS == 0:
+                _lc = _get_job_lifecycle_state(job_id)
+                if _lc == 'pause':
+                    stop_reason = 'paused'
+                    break
+                if _lc != 'continue':
+                    stop_reason = 'cancelled'
                     break
                 _report_progress()
+            _clip_step_now = step_counter[0] if step_counter is not None else num_trajectories
+            if car_clips is not None and not car_clips.recording and car_clips.due(_clip_step_now):
+                car_clips.start_periodic()
             numpy_action = np.array([action_apply_force, action_steering_angle])
             action = tf.constant(numpy_action)
             next_time_step=environment._step(action)
@@ -7463,7 +7661,7 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
             else:
                 action_apply_force = max(min_force, action_apply_force - DECEL_STEP)
 
-            if num_trajectories % 15 == 0:
+            if total_steps_taken % 15 == 0:
                 # next_goal_name: pulled from environment.data (refreshed by
                 # every _step() call - see RobotaxiEnv._step) rather than
                 # `obs`, since the goal NAME isn't part of the 32-element
@@ -7518,6 +7716,18 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
                     np.asarray(traj.next_step_type), ts.StepType.LAST))
             trajectories.append(traj)
             num_trajectories+=1
+            total_steps_taken+=1
+            if step_counter is not None:
+                step_counter[0] += 1
+            _step_reward = live_stats.on_step_reward(next_time_step.reward) if live_stats is not None else 0.0
+            if live_stats is not None:
+                ep_return += _step_reward
+                ep_len += 1
+            if car_clips is not None and car_clips.observe_step(bool(environment._episode_ended)):
+                _clip_step = step_counter[0] if step_counter is not None else num_trajectories
+                car_clips.stop()
+                _clip_label = f"stage {stage}  step {_clip_step}" if stage is not None else f"demo step {_clip_step}"
+                car_clips.save_periodic(_clip_step, label=_clip_label)
             
             if environment._episode_ended:
                 # Distinguish a genuine crash-ending from the new
@@ -7526,10 +7736,33 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
                 # a crash. `has_crashed` is the same field donut_course's
                 # has_failed() reads, so it's authoritative here too.
                 _is_crash = bool(environment.data.get("car", {}).get("has_crashed"))
+                _goals_ep = (
+                    getattr(_course, 'goals_per_episode_total', 0) - ep_goals_at_start)
+                _discarded_steps = 0
                 if _is_crash:
-                    crashes=crashes+1
+                    crashes = crashes + 1
+                    consecutive_crashes += 1
+                    if skip_crashed_episodes:
+                        trajectories, num_trajectories, episode_idx, _discarded_steps = (
+                            demo_resume.discard_episode_slice(
+                                trajectories, ep_start_idx, num_trajectories,
+                                ep_start_steps, episode_idx,
+                                step_counter=step_counter,
+                                ep_start_counter=ep_start_counter))
+                        dropped_crash_steps += _discarded_steps
+                        _dropped_goals += max(0, _goals_ep)
+                        if consecutive_crashes % 25 == 0:
+                            print(
+                                f"[demo-filter] WARNING: {consecutive_crashes} consecutive "
+                                f"crashed episodes discarded ({dropped_crash_steps} steps dropped, "
+                                f"{num_trajectories} clean steps kept)",
+                                flush=True)
                 else:
-                    goal_cap_ends=goal_cap_ends+1
+                    goal_cap_ends = goal_cap_ends + 1
+                    consecutive_crashes = 0
+                if live_stats is not None and not (_is_crash and skip_crashed_episodes):
+                    _clip_step = step_counter[0] if step_counter is not None else num_trajectories
+                    live_stats.on_episode(ep_return, ep_len, _clip_step, goals_this_episode=_goals_ep)
                 # Log the actual world position at every episode end so we
                 # can empirically check WHERE crashes cluster on the track,
                 # instead of relying on subjective visual impression. Cheap:
@@ -7552,13 +7785,14 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
                     # counters during DEMO collection.
                     _course = getattr(environment, 'course', None)
                     _tag = "[crash-pos]" if _is_crash else "[goal-cap-end]"
+                    _drop_note = f" discarded_steps={_discarded_steps}" if _discarded_steps else ""
                     print(
                         f"{_tag} t={_ts()} x={_car_pos.get('location_x')} "
                         f"z={_car_pos.get('location_z')} "
                         f"speed={_car_pos.get('speed')} "
                         f"next_goal={_car_pos.get('current_goal')} "
                         f"steer={float(action_steering_angle):+.3f} "
-                        f"step={num_trajectories} "
+                        f"step={num_trajectories}{_drop_note} "
                         f"crashes(easy/hard/straight)="
                         f"{getattr(_course, 'crashes_easy_corner', '?')}/"
                         f"{getattr(_course, 'crashes_hard_corner', '?')}/"
@@ -7569,26 +7803,44 @@ def collect_expert_demos(environment, num_episodes, job_id=0, batch_number=0,
                         flush=True)
                 except Exception as _e:  # noqa: BLE001 - logging must never break collection
                     print(f"[crash-pos] logging failed (non-fatal): {_e}", flush=True)
-            print(f"t={_ts()} num_trajectories(steps): {num_trajectories}, crashes: {crashes}, goal_cap_ends: {goal_cap_ends}")
+            _dropped_txt = f", dropped_crash_steps: {dropped_crash_steps}" if dropped_crash_steps else ""
+            print(f"t={_ts()} num_trajectories(steps): {num_trajectories}, crashes: {crashes}, goal_cap_ends: {goal_cap_ends}{_dropped_txt}")
         # Periodic crash-safe flush (see flush_every_n_steps docstring) -
         # checked at the episode boundary we're at right now (the inner
         # while loop above just exited via environment._episode_ended, or
         # this is the very start before any episode has run), never
         # mid-episode.
-        if cancelled:
+        if stop_reason:
             break
         if flush_every_n_steps and len(trajectories) >= flush_every_n_steps:
-            _flush_trajectories_to_disk()
-    if cancelled:
+            _flush_trajectories_to_disk(done=False)
+    if stop_reason == 'paused':
+        # Drop only the unfinished mid-episode tail so every flushed TFRecord
+        # ends on a LAST record, then flush all completed episodes to disk.
+        trajectories, num_trajectories, episode_idx, _ = demo_resume.discard_episode_slice(
+            trajectories, ep_start_idx, num_trajectories,
+            ep_start_steps, episode_idx,
+            step_counter=step_counter, ep_start_counter=ep_start_counter)
+        if car_clips is not None and car_clips.recording:
+            car_clips.stop()
+        _flush_trajectories_to_disk(done=False)
+        _report_progress()
+        return "paused"
+    if car_clips is not None and car_clips.recording:
+        _clip_step = step_counter[0] if step_counter is not None else num_trajectories
+        car_clips.stop()
+        _clip_label = f"stage {stage}  step {_clip_step}" if stage is not None else f"demo step {_clip_step}"
+        car_clips.save_periodic(_clip_step, label=_clip_label)
+    if stop_reason == 'cancelled':
         # The buffer ends mid-episode (no LAST step), so it is dropped rather
         # than written; files flushed at earlier episode boundaries stay.
         print(f"t={_ts()} job {job_id} is no longer IN_PROGRESS - stopping demo "
               f"collection, discarding {len(trajectories)} unflushed steps",
               flush=True)
         trajectories = []
-        return True
-    _flush_trajectories_to_disk()  # final remainder, no-op if already empty
-    return False
+        return "cancelled"
+    _flush_trajectories_to_disk(done=True)  # final remainder, records done=True
+    return "finished"
 
 def zero_pad_integer(integer, length):
     """Pads an integer with zeros to a given length."""
