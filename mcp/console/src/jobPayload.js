@@ -43,7 +43,12 @@ export function demoDependentFeatures(design) {
 export function demoLabel(r) {
   const desc = r.description || r.tfrecords_path || '(no description)';
   const n = r.num_demos == null ? '?' : r.num_demos;
-  return `${desc} \u2014 ${n} demos${r.course ? ', ' + r.course : ''}`;
+  const id = r && r._id != null ? String(r._id).slice(-8) : '';
+  const run = r && r.source_job_id && !String(desc).includes(String(r.source_job_id))
+    ? `run ${String(r.source_job_id).slice(-8)}`
+    : '';
+  const ids = [id, run].filter(Boolean).join(', ');
+  return `${desc} \u2014 ${n} demos${r.course ? ', ' + r.course : ''}${ids ? ' \u00b7 ' + ids : ''}`;
 }
 
 /** Lazily-fetched pick lists, one fetch per tool call. */
@@ -97,7 +102,7 @@ export async function wantsDuck(o, lists) {
 // Car-only create_job arguments, reported when a duck job is given them.
 const CAR_ONLY_ARGS = [
   'model_type', 'robot_type', 'course_type', 'demo', 'demo_job_id', 'allow_no_demos', 'num_iterations',
-  'training_steps', 'skip_first_eval', 'corner_radius_val', 'curvature_difficulty_val', 'demo_step_budget',
+  'training_steps', 'skip_first_eval', 'corner_radius_val', 'curvature_difficulty_val', 'demo_step_budget', 'clip_interval',
   'num_trials', 'num_eval_episodes', 'location', 'eval_all_stages', 'eval_stage_start', 'eval_stage_end',
   'headless',
 ];
@@ -245,6 +250,7 @@ export async function buildJob(o, lists = pickLists()) {
     pass_through_actions: false,
   };
 
+  const hasClips = jobType === 'TRAIN' || jobType === 'DEMO';
   const typeOnly = {
     demo_step_budget: jobType === 'DEMO',
     num_trials: isEval,
@@ -254,8 +260,9 @@ export async function buildJob(o, lists = pickLists()) {
     eval_stage_start: isEval,
     eval_stage_end: isEval,
     skip_first_eval: jobType === 'TRAIN',
-    video: jobType === 'TRAIN',
-    progress_video: jobType === 'TRAIN',
+    video: hasClips,
+    progress_video: hasClips,
+    clip_interval: hasClips,
   };
   for (const [k, ok] of Object.entries(typeOnly)) {
     if (!ok && o[k] !== undefined && o[k] !== false && o[k] !== '') notes.push(`${k} ignored: not used by ${jobType} jobs`);
@@ -265,6 +272,7 @@ export async function buildJob(o, lists = pickLists()) {
     num_iterations: o.num_iterations,
     training_steps: o.training_steps,
     demo_step_budget: typeOnly.demo_step_budget ? o.demo_step_budget : undefined,
+    clip_interval: hasClips ? o.clip_interval : undefined,
     num_trials: isEval ? o.num_trials : undefined,
     num_eval_episodes: isEval ? o.num_eval_episodes : undefined,
     corner_radius_val: o.corner_radius_val,
@@ -275,8 +283,8 @@ export async function buildJob(o, lists = pickLists()) {
     if (n !== undefined) payload[k] = n;
   }
   if (o.skip_first_eval && jobType === 'TRAIN') payload.skip_first_eval = true;
-  // Training clips (rl_agent/car_clips.py), on unless turned off, as in the New Job dialog.
-  if (jobType === 'TRAIN') {
+  // Overhead clips (rl_agent/car_clips.py), on unless turned off, as in the New Job dialog.
+  if (hasClips) {
     payload.video = o.video !== false;
     payload.progress_video = o.progress_video !== false;
   }

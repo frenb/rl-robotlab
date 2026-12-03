@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // MCP server for the rl-robotlab console: everything the dashboard tabs do,
 // over the dashboard's HTTP API, plus publishing gym builds to GitHub releases.
+//
+// Transports:
+//   stdio (default) — Cursor / Claude Desktop spawn this process
+//   --http          — Streamable HTTP at /mcp (local now, GKE Ingress later)
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { BASE_URL } from './api.js';
+import { listenHttp } from './http.js';
 import * as jobs from './tools/jobs.js';
 import * as models from './tools/models.js';
 import * as designs from './tools/designs.js';
@@ -40,6 +45,12 @@ export function createServer() {
         + 'Importing a new robot follows skills/import-robot/SKILL.md: scaffold_robot, check_robot, start_robot_smoke. '
         + 'When a stack service is stale or stuck, check it with list_services and tail_service_log and restart it with '
         + 'restart_services rather than asking the user to run docker commands. '
+        + 'Car trainer unit tests (rl_agent/test_*.py) run with run_car_tests inside sim-controller; mjlab robot plugin '
+        + 'tests use run_robot_tests. '
+        + 'Unity / MuJoCo gym clients: set_unity_clients for count, set_unity_headless to flip -batchmode (no windows) '
+        + 'on or off without restarting the stack; supervisors pick it up on their next gym poll (~10 s). '
+        + 'Patched Unity players: rebuild_gym_inplace builds unity/unity6.6 and robocopy /MIR over the existing gym folder '
+        + '(pause the car job first) so the same gym_file_path picks up the fix. '
         + 'Creating training jobs: pass only the settings the user gave. create_job answers needs_decision when the expert '
         + 'demos, iterations, reward design or experiment design are open or ambiguous; ask the user those questions, '
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
@@ -51,6 +62,16 @@ export function createServer() {
   return server;
 }
 
+function wantsHttp(argv = process.argv.slice(2)) {
+  if (argv.includes('--http') || argv.includes('--transport=http')) return true;
+  if (argv.includes('--stdio') || argv.includes('--transport=stdio')) return false;
+  return String(process.env.MCP_TRANSPORT || '').toLowerCase() === 'http';
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  await createServer().connect(new StdioServerTransport());
+  if (wantsHttp()) {
+    await listenHttp(createServer);
+  } else {
+    await createServer().connect(new StdioServerTransport());
+  }
 }

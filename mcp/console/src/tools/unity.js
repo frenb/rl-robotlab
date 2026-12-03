@@ -1,10 +1,12 @@
 // Unity car clients on this host and the car trainer that drives them.
 // The trainer (robotaxi.py in sim-controller) runs one env per client, so
 // its --num-envs must equal the number of clients or its first reset hangs.
+// Unity and MuJoCo gym builds both run as this player; headless is -batchmode
+// via the dashboard's /set_desired_gym (RunClientWrapper.ps1 polls it).
 
 import { z } from 'zod';
 import path from 'node:path';
-import { list } from '../api.js';
+import { get, list, post } from '../api.js';
 import { defineTool, isDuck } from '../util.js';
 import { SCRIPTS, powershell, composeExec as sim } from '../docker.js';
 
@@ -23,6 +25,62 @@ async function unityClients() {
     const m = /instances[\\/](\d+)[\\/]/i.exec(p.Path || '');
     return { pid: p.Id, instance: m ? Number(m[1]) : null, path: p.Path || null, started: p.Started || null, responding: p.Responding };
   }).sort((a, b) => (a.instance ?? 99) - (b.instance ?? 99));
+}
+
+/** Dashboard's in-memory desired-gym rows (wildcard `*` plus per-index). */
+async function desiredGymRows() {
+  try {
+    const sys = await get('/api/v1/system');
+    return (sys.unity && sys.unity.desired) || [];
+  } catch {
+    const one = await get('/get_desired_gym', { index: '*' }).catch(() => ({}));
+    return one && one.file_path ? [{ index: '*', ...one }] : [];
+  }
+}
+
+/**
+ * Gym path + metadata for a headless toggle. Prefers the dashboard desired
+ * gym (what supervisors already poll); falls back to an IN_PROGRESS car job's
+ * gym, then a registered gym matching a running client's folder name.
+ */
+export async function resolveDesiredGym({ file_path } = {}) {
+  if (file_path) {
+    return { file_path, gym_id: '', gym_name: '', headless: false, source: 'arg' };
+  }
+  const rows = await desiredGymRows();
+  const pick = rows.find((r) => r.index === '*' && r.file_path)
+    || rows.find((r) => r.file_path);
+  if (pick) {
+    return {
+      file_path: pick.file_path,
+      gym_id: pick.gym_id || '',
+      gym_name: pick.gym_name || '',
+      headless: pick.headless === true,
+      source: `desired:${pick.index}`,
+    };
+  }
+  const jobs = await list('/get_jobs');
+  const active = jobs.find((j) => j.status === 'IN_PROGRESS' && !isDuck(j) && (j.gym_file_path || j.gym_id));
+  if (active) {
+    let fp = active.gym_file_path || '';
+    if (!fp && active.gym_id) {
+      const gym = (await list('/get_gyms')).find((g) => String(g._id) === String(active.gym_id));
+      fp = (gym && gym.file_path) || '';
+    }
+    if (fp) {
+      return {
+        file_path: fp,
+        gym_id: String(active.gym_id || ''),
+        gym_name: String(active.gym_name || ''),
+        headless: Boolean(active.headless),
+        source: `job:${active._id}`,
+      };
+    }
+  }
+  throw new Error(
+    'no gym file_path known to flip headless; pass file_path, start a car job with a gym, '
+    + 'or wait until a job has posted /set_desired_gym',
+  );
 }
 
 /**
@@ -50,7 +108,9 @@ async function activeCarJobs() {
 }
 
 async function status() {
-  const [clients, procs, jobs] = await Promise.all([unityClients(), trainers(), activeCarJobs()]);
+  const [clients, procs, jobs, desired] = await Promise.all([
+    unityClients(), trainers(), activeCarJobs(), desiredGymRows().catch(() => []),
+  ]);
   const trainer = procs[0] || null;
   const notes = [];
   if (procs.length > 1) notes.push(`${procs.length} car trainers are running; only one should be.`);
@@ -59,6 +119,7 @@ async function status() {
     notes.push(`Trainer expects ${trainer.num_envs} client(s) but ${clients.length} are running; its next car job will hang on reset.`);
   }
   if (clients.some((c) => c.responding === false)) notes.push('A Unity client is not responding.');
+  const wanted = desired.find((r) => r.index === '*' && r.file_path) || desired.find((r) => r.file_path) || null;
   return {
     unity_clients: clients,
     client_count: clients.length,
@@ -66,6 +127,14 @@ async function status() {
     ...(procs.length > 1 ? { extra_trainers: procs.slice(1) } : {}),
     in_sync: !!trainer && procs.length === 1 && trainer.num_envs === clients.length,
     active_car_jobs: jobs,
+    desired_gym: wanted && {
+      index: wanted.index,
+      file_path: wanted.file_path,
+      gym_id: wanted.gym_id || null,
+      gym_name: wanted.gym_name || null,
+      headless: wanted.headless === true,
+      set_at: wanted.set_at || null,
+    },
     notes,
   };
 }
@@ -86,10 +155,54 @@ export function register(server) {
   defineTool(server, 'get_unity_clients', {
     title: 'Unity clients and car trainer',
     description: `Unity car clients ("${UNITY_PROCESS}") running on this host, the car trainer (robotaxi.py in sim-controller) `
-      + 'and its --num-envs, whether the two match, and any IN_PROGRESS car job. A mismatch makes the next car job hang '
-      + 'on its first reset.',
+      + 'and its --num-envs, whether the two match, any IN_PROGRESS car job, and the dashboard desired gym (including '
+      + 'headless). A mismatch makes the next car job hang on its first reset. Use set_unity_headless to flip -batchmode.',
     readOnly: true,
   }, status);
+
+  defineTool(server, 'set_unity_headless', {
+    title: 'Set Unity / MuJoCo gym clients headless',
+    description: 'Flip the car Unity clients (Unity or MuJoCo gym builds — same player process) into or out of headless '
+      + 'mode (-batchmode: no windows, still GPU-rendered so camera obs and clips work). POSTs /set_desired_gym; each '
+      + 'RunClientWrapper supervisor relaunches within about GymPollSeconds (~10 s). Does not stop the trainer or change '
+      + 'client count. The next car job may overwrite this with its own headless flag. Pass file_path only when no desired '
+      + 'gym is known yet.',
+    destructive: true,
+    input: {
+      headless: z.boolean().describe('true = -batchmode (no windows); false = windowed again.'),
+      file_path: z.string().optional().describe(
+        'Gym .exe on this host. Default: dashboard desired gym, else the running car job\'s gym_file_path.',
+      ),
+      index: z.union([z.literal('*'), z.number().int().min(0).max(MAX_CLIENTS - 1)]).optional()
+        .describe('Client index, or "*" (default) to broadcast to every supervisor.'),
+    },
+  }, async ({ headless, file_path, index = '*' }) => {
+    const before = await resolveDesiredGym({ file_path });
+    if (before.headless === headless && before.source.startsWith('desired:') && !file_path) {
+      return {
+        changed: false,
+        headless,
+        desired: before,
+        note: `clients already desired ${headless ? 'headless' : 'windowed'}; supervisors keep that mode on their next poll`,
+      };
+    }
+    const idx = index === '*' || index == null ? '*' : String(index);
+    const state = {
+      gym_id: before.gym_id,
+      gym_name: before.gym_name,
+      file_path: before.file_path,
+      headless: headless === true,
+    };
+    const res = await post('/set_desired_gym', { ...state, index: idx });
+    return {
+      changed: true,
+      headless: state.headless,
+      index: idx,
+      before: { headless: before.headless, file_path: before.file_path, source: before.source },
+      desired: res.state || state,
+      note: 'Supervisors poll ~every 10s and relaunch Unity with or without -batchmode; check get_unity_clients.desired_gym.',
+    };
+  });
 
   defineTool(server, 'set_unity_clients', {
     title: 'Set Unity client count',

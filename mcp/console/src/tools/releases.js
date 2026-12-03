@@ -1,6 +1,8 @@
 // Gym builds as GitHub release assets, the way scripts/install/Install.ps1
 // downloads them: roboracer-gym-<Folder>.zip plus "<zip>.sha256", each zip
 // holding one <Folder>/ directory with the player .exe at its top.
+// Also rebuilds a Unity project and mirrors it over an existing UnityBinary
+// folder so a paused car job can resume on the fixed build with no gym change.
 
 import { z } from 'zod';
 import { execFile } from 'node:child_process';
@@ -10,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yazl from 'yazl';
 import { list, post } from '../api.js';
-import { defineTool, confirmArg, requireConfirm } from '../util.js';
+import { powershell, SCRIPTS } from '../docker.js';
+import { defineTool, confirmArg, isDuck, requireConfirm } from '../util.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const GITHUB_REPO = process.env.ROBORACER_GITHUB_REPO || 'frenb/rl-robotlab';
@@ -20,6 +23,7 @@ const RELEASE_DIR = path.join(UNITY_BUILDS_DIR, 'release');
 const GYM_EXE = 'robotaxi gym level 1.exe';
 const RESERVED_BUILD_NAMES = new Set(['latest', 'instances', 'release']);
 const INSTALLER_GYM_LISTS = 'scripts/install/Install.ps1 ($Gyms), seed/seed.json (gyms) and install.md (gym download step)';
+const UNITY_PROJECTS = new Set(['unity', 'unity6.6']);
 
 const assetName = (build) => `roboracer-gym-${build}.zip`;
 const downloadUrl = (tag, name) => `https://github.com/${GITHUB_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
@@ -72,6 +76,97 @@ function gymBuilds() {
   scan(UNITY_BINARY_DIR, 'UnityBinary');
   scan(UNITY_BUILDS_DIR, 'unity/Builds');
   return out.sort((a, b) => b.built_at.localeCompare(a.built_at));
+}
+
+/** Folder that holds the player .exe for a gym path / UnityBinary name / gym id. */
+export async function resolveReplaceTarget(replace) {
+  const raw = String(replace || '').trim();
+  if (!raw) throw new Error('replace is required: UnityBinary folder name, gym folder path, or gym id');
+
+  const asPath = path.resolve(raw);
+  if (fs.existsSync(path.join(asPath, GYM_EXE))) {
+    return { path: asPath, exe: path.join(asPath, GYM_EXE), source: 'path' };
+  }
+  if (fs.existsSync(asPath) && asPath.toLowerCase().endsWith('.exe')) {
+    const dir = path.dirname(asPath);
+    return { path: dir, exe: asPath, source: 'exe' };
+  }
+  const underBinary = path.join(UNITY_BINARY_DIR, raw);
+  if (fs.existsSync(path.join(underBinary, GYM_EXE))) {
+    return { path: underBinary, exe: path.join(underBinary, GYM_EXE), source: 'UnityBinary' };
+  }
+
+  const gyms = await list('/get_gyms');
+  const gym = gyms.find((g) => String(g._id) === raw || String(g._id).endsWith(raw) || g.name === raw);
+  if (gym && gym.file_path) {
+    const exe = path.resolve(String(gym.file_path));
+    const dir = fs.existsSync(exe) && exe.toLowerCase().endsWith('.exe') ? path.dirname(exe) : exe;
+    if (fs.existsSync(path.join(dir, GYM_EXE)) || fs.existsSync(exe)) {
+      return {
+        path: dir,
+        exe: fs.existsSync(path.join(dir, GYM_EXE)) ? path.join(dir, GYM_EXE) : exe,
+        source: `gym:${gym._id}`,
+        gym_id: String(gym._id),
+        gym_name: gym.name || null,
+      };
+    }
+  }
+  throw new Error(
+    `no gym folder for replace=${JSON.stringify(raw)}; pass a UnityBinary name, a path containing `
+    + `"${GYM_EXE}", or a gym id/name from list_gyms`,
+  );
+}
+
+async function activeCarJobs() {
+  return (await list('/get_jobs'))
+    .filter((j) => ['IN_PROGRESS', 'PAUSE_REQUESTED'].includes(j.status) && !isDuck(j))
+    .map((j) => ({
+      id: String(j._id),
+      name: j.name || null,
+      status: j.status,
+      gym_file_path: j.gym_file_path || null,
+      gym_name: j.gym_name || null,
+    }));
+}
+
+/** Close Unity Editor processes that have this project open; wait for the lockfile. */
+async function closeUnityEditor(projectDir, { wait_s = 60 } = {}) {
+  const script = `
+$ErrorActionPreference = 'Continue'
+$project = ${JSON.stringify(projectDir)}
+$closed = @()
+Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+  if ($_.CommandLine -and ($_.CommandLine -like ("*{0}*" -f $project))) {
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+    $closed += $_.ProcessId
+  }
+}
+$lock = Join-Path $project 'Temp\\UnityLockfile'
+$deadline = (Get-Date).AddSeconds(${Number(wait_s)})
+while ((Test-Path -LiteralPath $lock) -and (Get-Date) -lt $deadline) {
+  try {
+    $fs = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
+    $fs.Dispose()
+    break
+  } catch { Start-Sleep -Milliseconds 400 }
+}
+$locked = $false
+if (Test-Path -LiteralPath $lock) {
+  try {
+    $fs = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
+    $fs.Dispose()
+  } catch { $locked = $true }
+}
+ConvertTo-Json -Compress -InputObject @{ closed_pids = $closed; lock_held = $locked }
+`;
+  const out = await powershell(['-Command', script], { timeoutMs: (wait_s + 30) * 1000 });
+  const line = out.trim().split(/\r?\n/).filter(Boolean).pop() || '{}';
+  let parsed;
+  try { parsed = JSON.parse(line); } catch { parsed = { closed_pids: [], lock_held: false, raw: line }; }
+  if (parsed.lock_held) {
+    throw new Error(`Unity editor still holds ${path.join(projectDir, 'Temp', 'UnityLockfile')}; close it by hand and retry`);
+  }
+  return parsed;
 }
 
 function resolveBuild(ref) {
@@ -259,6 +354,118 @@ export function register(server) {
     }
     result.installer_note = `New installs only download gyms named in ${INSTALLER_GYM_LISTS}; add this one there to ship it.`;
     return result;
+  });
+
+  defineTool(server, 'rebuild_gym_inplace', {
+    title: 'Build Unity gym and replace binary in place',
+    description: 'Close the Unity Editor for the project if it is open, run scripts/Build-UnityClient.ps1, then robocopy /MIR '
+      + 'the new build over an existing gym folder (typically under UnityBinary). Use this to ship a patched player into the '
+      + 'same path a paused car job already points at so clients relaunch on the fixed build with no gym change. '
+      + 'Pause the car job first (update_jobs action pause); supervisors detect the rebuilt stamp within ~10 s. '
+      + 'Does not change Mongo gym docs or job gym_id.',
+    destructive: true,
+    input: {
+      name: z.string().min(1).describe(
+        'Build folder name under <unity_project>/Builds/ (Build-UnityClient -Name), e.g. '
+        + 'real2sim2026.12.03-fences-Unity6.6-MuJoCo-v2-lockstep-0.4s.',
+      ),
+      replace: z.string().min(1).describe(
+        'Existing gym folder to overwrite: UnityBinary folder name, absolute path to the folder (or .exe), or a gym id/name. '
+        + 'Example: real2sim2026.11.30-fences-Unity6.6-MuJoCo-v1-lockstep-0.4s.',
+      ),
+      unity_project: z.enum(['unity', 'unity6.6']).optional()
+        .describe('Which editor project to build. Default unity6.6.'),
+      close_editor: z.boolean().optional()
+        .describe('Stop Unity.exe processes that have this project open before building. Default true.'),
+      overwrite_build: z.boolean().optional()
+        .describe('Delete <unity_project>/Builds/<name> first if it already exists. Default false (Build-UnityClient refuses).'),
+      require_paused: z.boolean().optional()
+        .describe('Refuse while a car job is IN_PROGRESS (allow PAUSE_REQUESTED). Default true.'),
+      timeout_minutes: z.number().int().min(5).max(180).optional()
+        .describe('Kill the editor if the build is not done by then. Default 60.'),
+    },
+  }, async ({
+    name,
+    replace,
+    unity_project = 'unity6.6',
+    close_editor = true,
+    overwrite_build = false,
+    require_paused = true,
+    timeout_minutes = 60,
+  }) => {
+    if (!UNITY_PROJECTS.has(unity_project)) {
+      throw new Error(`unity_project must be unity or unity6.6, got ${unity_project}`);
+    }
+    if (RESERVED_BUILD_NAMES.has(name) || /[<>:"|?*]/.test(name) || name.includes('..') || name.includes('/') || name.includes('\\')) {
+      throw new Error(`unsafe or reserved build name ${JSON.stringify(name)}`);
+    }
+
+    const projectDir = path.join(REPO_ROOT, unity_project);
+    if (!fs.existsSync(path.join(projectDir, 'ProjectSettings', 'ProjectVersion.txt'))) {
+      throw new Error(`Unity project not found at ${projectDir}`);
+    }
+    const target = await resolveReplaceTarget(replace);
+    const outDir = path.join(projectDir, 'Builds', name);
+    const steps = [];
+    const jobs = await activeCarJobs();
+    const blocking = jobs.filter((j) => j.status === 'IN_PROGRESS');
+    if (require_paused !== false && blocking.length) {
+      throw new Error(
+        `car job ${blocking.map((j) => j.id).join(', ')} is IN_PROGRESS; pause it first `
+        + '(update_jobs action pause), wait until pause finishes, then retry — or pass require_paused: false',
+      );
+    }
+
+    if (close_editor !== false) {
+      const closed = await closeUnityEditor(projectDir);
+      steps.push(closed.closed_pids?.length
+        ? `closed Unity editor pid(s) ${closed.closed_pids.join(', ')}`
+        : 'Unity editor was not open for this project');
+    }
+
+    if (fs.existsSync(outDir)) {
+      if (!overwrite_build) {
+        throw new Error(`${unity_project}/Builds/${name} already exists; pass overwrite_build: true to delete it, or pick another name`);
+      }
+      fs.rmSync(outDir, { recursive: true, force: true });
+      steps.push(`removed existing ${unity_project}/Builds/${name}`);
+    }
+
+    const buildScript = path.join(SCRIPTS, 'Build-UnityClient.ps1');
+    const buildOut = await powershell(
+      ['-File', buildScript, '-UnityProject', unity_project, '-Name', name, '-TimeoutMinutes', String(timeout_minutes)],
+      { timeoutMs: (timeout_minutes + 5) * 60 * 1000 },
+    );
+    const exe = path.join(outDir, GYM_EXE);
+    if (!fs.existsSync(exe)) {
+      throw new Error(`build finished but ${exe} is missing; see ${path.join(projectDir, 'Builds', `${name}.build.log`)}`);
+    }
+    steps.push(`built ${unity_project}/Builds/${name}`);
+
+    // robocopy /MIR: exit codes 0-7 are success (bit flags for copied/extra/mismatched files).
+    const mirror = await powershell(
+      ['-Command',
+        `$src = ${JSON.stringify(outDir)}; $dst = ${JSON.stringify(target.path)}; `
+        + 'robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /nc /ns /np; '
+        + '$code = $LASTEXITCODE; if ($code -ge 8) { exit $code } else { exit 0 }'],
+      { timeoutMs: 30 * 60 * 1000, okCodes: [0] },
+    );
+    if (!fs.existsSync(target.exe) && !fs.existsSync(path.join(target.path, GYM_EXE))) {
+      throw new Error(`robocopy finished but ${GYM_EXE} is missing under ${target.path}`);
+    }
+    steps.push(`mirrored into ${target.path}`);
+
+    return {
+      steps,
+      unity_project,
+      build: { name, path: outDir, exe },
+      replaced: target,
+      active_car_jobs: jobs,
+      build_output: String(buildOut).replace(/\r/g, '').trim().split('\n').slice(-20),
+      mirror_output: String(mirror).replace(/\r/g, '').trim().split('\n').slice(-10),
+      note: 'Supervisors poll desired gym ~every 10 s and relaunch when the source stamp changes. '
+        + 'Confirm clients came back, then resume the paused job. Gym id / job gym_file_path stay the same.',
+    };
   });
 
   defineTool(server, 'delete_release_asset', {

@@ -142,10 +142,11 @@ const jobInput = {
   max_iterations: z.number().int().optional().describe('microduck TRAIN: PPO iterations. Worker default 1000.'),
   save_interval: z.number().int().optional().describe('microduck TRAIN: iterations between checkpoints (default 50; also the most a pause loses).'),
   seed: z.number().int().optional().describe('microduck TRAIN.'),
-  video: z.boolean().optional().describe('TRAIN, both robots: an MP4 + GIF clip of each checkpoint; training does not wait for it. '
-    + 'microduck: rendered in mjlab beside training (mjlab and Unity tasks alike). roboracer: one per eval, its first episode (up to 2 min) '
-    + 'from the eval client\'s follow camera, also linked from the best model it saves (gyms built before training clips send none). Default true.'),
-  progress_video: z.boolean().optional().describe('TRAIN, both robots: progression video stitched from evenly spaced checkpoint clips when training finishes. Default true.'),
+  video: z.boolean().optional().describe('TRAIN (both robots) and roboracer DEMO: an MP4 + GIF clip of each checkpoint / periodic interval; training does not wait for it. '
+    + 'microduck: rendered in mjlab beside training (mjlab and Unity tasks alike). roboracer: overhead follow-camera clips saved every clip_interval steps (TRAIN also saves on new-best evals), '
+    + 'also linked from the best model it saves (gyms built before training clips send none). Default true.'),
+  progress_video: z.boolean().optional().describe('TRAIN (both robots) and roboracer DEMO: progression video stitched from evenly spaced clips when the job finishes. Default true.'),
+  clip_interval: z.number().int().min(0).optional().describe('roboracer TRAIN / DEMO: save a top-down overhead clip every N steps (TRAIN default 0 = best-eval clips only; DEMO default 1000).'),
   headless: z.boolean().optional().describe('roboracer, needs gym: run the Unity car clients without windows (-batchmode) for this job; they still render on the GPU, '
     + 'so camera courses and clips work. The clients are relaunched when the job starts, and again windowed by the next job without it. Default false.'),
   eval_num_envs: z.number().int().optional().describe('microduck EVAL: robots in parallel (default 512).'),

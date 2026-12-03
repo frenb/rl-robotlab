@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { defineTool, robotOf, truncate } from '../util.js';
 import { REPO_ROOT, run } from '../docker.js';
 import { pickLists } from '../jobPayload.js';
+import { pytestSummary } from './robots.js';
 
 /** Services no tool restarts: every other service keeps its state there, and a restart mid-write can lose it. */
 export const PROTECTED = new Set(['mongo']);
@@ -69,6 +70,18 @@ async function logsSince(compose, service, since, lines) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Resolve a car-test path to an absolute path inside sim-controller (/python_ws/src/...). */
+export function carTestTarget(raw) {
+  const rel = String(raw == null || raw === '' ? '.' : raw).replace(/\\/g, '/').replace(/^\/+/, '');
+  if (rel.includes('..') || /[;&|`$<>]/.test(rel)) {
+    throw new Error(`unsafe test path ${JSON.stringify(raw)}; pass a path under rl_agent/ (e.g. test_car_clips.py)`);
+  }
+  if (rel === '.' || rel === 'python_ws/src' || rel === 'python_ws/src/') return '/python_ws/src';
+  if (rel.startsWith('python_ws/src/')) return `/${rel}`;
+  if (rel.startsWith('rl_agent/')) return `/python_ws/src/${rel.slice('rl_agent/'.length)}`;
+  return `/python_ws/src/${rel}`;
+}
 
 export function register(server) {
   defineTool(server, 'list_services', {
@@ -141,5 +154,71 @@ export function register(server) {
       results.push({ ...(states.get(s) || { service: s, state: 'unknown' }), log_since_restart: await logsSince(compose, s, since, 40).catch((e) => `(couldn't read: ${e.message})`) });
     }
     return { restarted: services, recreated: Boolean(recreate), results };
+  });
+
+  defineTool(server, 'run_car_tests', {
+    title: 'Run car pytest in sim-controller',
+    description: 'Runs pytest inside the sim-controller container against the car trainer\'s rl_agent tests '
+      + '(/python_ws/src, the bind-mount of host ./rl_agent). Use this from the Robot Lab chat when host shell '
+      + 'pytest is unavailable (e.g. test_car_clips.py). Optional path under rl_agent (default: top-level test_*.py), '
+      + 'optional pytest -k filter. Installs pytest (+ pillow/imageio) in the container when missing. For mjlab robot '
+      + 'plugin tests use run_robot_tests instead.',
+    input: {
+      path: z.string().optional().describe(
+        'File, directory or glob under rl_agent, e.g. "test_car_clips.py", "test_*.py" (default), or "fly_brain". '
+        + 'Resolved to /python_ws/src/... inside sim-controller.',
+      ),
+      filter: z.string().regex(/^[A-Za-z0-9_ ]+$/).optional().describe('pytest -k expression to run a subset.'),
+      ensure_deps: z.boolean().optional().describe('pip install pytest/pillow/imageio if import fails. Default true.'),
+      verbose: z.boolean().optional().describe('pytest -v instead of -q. Default false.'),
+    },
+  }, async ({ path: testPath, filter, ensure_deps = true, verbose = false }) => {
+    const compose = stackCompose();
+    const service = 'sim-controller';
+    if (!Object.hasOwn((await stackConfig(compose)).services || {}, service)) {
+      throw new Error('sim-controller is not in the stack; see list_services');
+    }
+    const target = carTestTarget(testPath == null || testPath === '' ? 'test_*.py' : testPath);
+    const execBase = [...compose, 'exec', '-T', service];
+    try {
+      await run('docker', [...execBase, 'true'], { timeoutMs: 15000 });
+    } catch (e) {
+      if (/is not running|no container found|not running/i.test(e.message)) {
+        throw new Error('sim-controller isn\'t running; start the stack (or restart_services services: ["sim-controller"]) first');
+      }
+      throw e;
+    }
+
+    let deps_note = null;
+    if (ensure_deps !== false) {
+      try {
+        await run('docker', [...execBase, 'python', '-c', 'import pytest, PIL, imageio'], { timeoutMs: 30000 });
+      } catch {
+        deps_note = 'installed pytest pillow imageio imageio-ffmpeg in sim-controller';
+        await run('docker', [...execBase, 'pip', 'install', '-q', 'pytest', 'pillow', 'imageio', 'imageio-ffmpeg'], {
+          timeoutMs: 300000,
+        });
+      }
+    }
+
+    // Glob targets need a shell; plain paths can be argv. Always use bash -c so
+    // both "test_car_clips.py" and "test_*.py" work the same way.
+    const q = verbose ? '-v' : '-q';
+    const k = filter ? ` -k ${JSON.stringify(filter)}` : '';
+    const cmd = `python -m pytest ${JSON.stringify(target)} ${q} -p no:cacheprovider${k}`;
+    let output;
+    try {
+      output = await run('docker', [...execBase, 'bash', '-lc', cmd], { timeoutMs: 600000, okCodes: [0, 1, 5] });
+    } catch (e) {
+      throw new Error(`pytest in sim-controller failed to start: ${e.message}`);
+    }
+    const lines = output.trim().split(/\r?\n/);
+    return {
+      service,
+      target,
+      ...(deps_note ? { deps_note } : {}),
+      ...pytestSummary(output),
+      output: lines.slice(-80).join('\n'),
+    };
   });
 }
