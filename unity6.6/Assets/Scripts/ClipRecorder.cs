@@ -214,6 +214,8 @@ public class ClipRecorder : MonoBehaviour
     /// the sensor-ray LineRenderers).</summary>
     static float MeasureLength(GameObject car)
     {
+        var mj = car.GetComponent<MuJoCoCarDriver>();
+        if (mj != null && mj.carLength > 0f) return mj.carLength;
         Matrix4x4 toCar = car.transform.worldToLocalMatrix;
         float min = float.MaxValue, max = float.MinValue;
         foreach (var mf in car.GetComponentsInChildren<MeshFilter>())

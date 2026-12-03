@@ -13,6 +13,8 @@ public class SimController : MonoBehaviour
         }
     }
     public GameObject carPrefab;
+    [Tooltip("Persistent MuJoCo-backed car GameObject in the scene (reused across resets without Destroy/Instantiate).")]
+    public GameObject mujocoCar;
     public GameObject idealTrajectoryPrefab;
     public GameObject spherePrefab;
     public GameObject goalObject;
@@ -133,12 +135,17 @@ public class SimController : MonoBehaviour
             return;
         }
         if (go.GetComponent<OverheadCameraFit>() == null)
-            go.AddComponent<OverheadCameraFit>();
+        {
+            var fit = go.AddComponent<OverheadCameraFit>();
+            var course = FindFirstObjectByType<Real2SimCourse>();
+            if (course != null && course.scale < 5f)
+                fit.minHeight = 2.0f;
+        }
     }
 
     private void DestroyObjects()
     {
-        if (car != null)
+        if (car != null && car.GetComponent<MuJoCoCarDriver>() == null)
         {
             DestroyImmediate(car);
         }
@@ -203,7 +210,50 @@ public class SimController : MonoBehaviour
             RandomRotateTrajectoryObject();
         }
         
-        if (carPrefab != null)
+        if (mujocoCar == null)
+        {
+            var mj = FindFirstObjectByType<MuJoCoCarDriver>();
+            if (mj != null) mujocoCar = mj.gameObject;
+        }
+
+        if (mujocoCar != null)
+        {
+            car = mujocoCar;
+            var cc = car.GetComponent<CarController>();
+            cc.collisions.Clear();
+            cc.triggers.Clear();
+            cc.stats.Clear();
+            cc.numCollisions = 0;
+            cc.angle = 0f;
+            cc.acceleration = 0f;
+            cc.steering = 0f;
+            cc.motor = 0f;
+            cc.applyForceDone = true;
+            cc.numObstacles = (int) af.num_obstacles;
+            cc.SetUpGoalsArray();
+            int maxRange = cc.goals.Count;
+            Debug.Log($"[SimController] SetUpGoalsArray found {maxRange} goals (MuJoCo car). " +
+                      $"Goal-1 findable via Find={GameObject.Find("Goal-1") != null}.");
+            if (maxRange == 0)
+            {
+                Debug.LogError("[SimController] SetUpGoalsArray found 0 goals.");
+                index = 0;
+            }
+            else
+            {
+                System.Random rand = new System.Random();
+                index = rand.Next(0, maxRange);
+            }
+            Vector3 carPos = getCarStartPosition(index);
+            Quaternion carRot = getCarStartRotation(index);
+            var course = FindFirstObjectByType<Real2SimCourse>();
+            float courseScale = course != null ? course.scale : 17.6f;
+            var mjDriver = car.GetComponent<MuJoCoCarDriver>();
+            carPos.y = (course != null ? course.trackY : 0f) + mjDriver.spawnHeight;
+            carPos += (carRot * Vector3.forward) * (4f * courseScale / 17.6f);
+            mjDriver.ResetPose(carPos, carRot);
+        }
+        else if (carPrefab != null)
         {
             car = Instantiate(carPrefab);
             car.GetComponent<CarController>().numObstacles = (int) af.num_obstacles;

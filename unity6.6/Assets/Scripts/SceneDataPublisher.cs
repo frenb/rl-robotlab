@@ -218,8 +218,10 @@ public class SceneDataPublisher : MonoBehaviour, IRosComponent
     
     private float GetVelocityCarAngleDiff()
     {
-        Rigidbody rb = car.GetComponent<Rigidbody>();
-        Vector3 velocity = rb.linearVelocity;
+        var mjDriver = car.GetComponent<MuJoCoCarDriver>();
+        Vector3 velocity = mjDriver != null
+            ? mjDriver.GetWorldVelocity()
+            : car.GetComponent<Rigidbody>().linearVelocity;
         float angle = Vector3.SignedAngle(
             car.transform.forward, 
             velocity,

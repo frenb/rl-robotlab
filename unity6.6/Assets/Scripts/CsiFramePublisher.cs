@@ -56,6 +56,7 @@ public class CsiFramePublisher : MonoBehaviour
 
     void OnDisable()
     {
+        _capturing = false;
         if (Instance == this) Instance = null;
     }
 
@@ -99,38 +100,56 @@ public class CsiFramePublisher : MonoBehaviour
     IEnumerator Capture(int cmdId, bool forceDump)
     {
         _capturing = true;
-        EnsureBuffers();
-        if (_ros == null) _ros = ROSConnection.instance;
-        yield return new WaitForEndOfFrame();
+        try
+        {
+            EnsureBuffers();
+            if (_ros == null) _ros = ROSConnection.instance;
+            yield return new WaitForEndOfFrame();
+            CaptureAndPublish(cmdId, forceDump);
+        }
+        finally
+        {
+            _capturing = false;
+        }
+        if (_pendingCmdId != cmdId)
+            StartCoroutine(Capture(_pendingCmdId, false));
+    }
 
+    void CaptureAndPublish(int cmdId, bool forceDump)
+    {
         var cam = FindCsiCamera();
         if (cam == null)
         {
             LastStatus = "csi: no JetRacerCsiCamera";
             Debug.LogWarning("[CsiFramePublisher] no " + CameraName +
                              " (car not spawned yet?) cmd_id=" + cmdId);
-            _capturing = false;
-            yield break;
+            return;
         }
 
+        Color32[] px;
         var savedTarget = cam.targetTexture;
         bool savedEnabled = cam.enabled;
-        cam.targetTexture = _fullRt;
-        cam.enabled = true;
-        cam.Render();
-        Graphics.Blit(_fullRt, _smallRt);
-        cam.targetTexture = savedTarget;
-        cam.enabled = savedEnabled;
-
         var prev = RenderTexture.active;
-        RenderTexture.active = _smallRt;
-        _readTex.ReadPixels(new Rect(0, 0, PubWidth, PubHeight), 0, 0, false);
-        _readTex.Apply(false, false);
-        RenderTexture.active = prev;
+        try
+        {
+            cam.targetTexture = _fullRt;
+            cam.enabled = true;
+            cam.Render();
+            Graphics.Blit(_fullRt, _smallRt);
+            RenderTexture.active = _smallRt;
+            _readTex.ReadPixels(new Rect(0, 0, PubWidth, PubHeight), 0, 0, false);
+            _readTex.Apply(false, false);
+            px = _readTex.GetPixels32();
+        }
+        finally
+        {
+            RenderTexture.active = prev;
+            cam.targetTexture = savedTarget;
+            cam.enabled = savedEnabled;
+        }
 
         // EncodePNG expects Unity's bottom-left Texture2D. ROS Image (0,0)
         // is top-left, so only the published rgb8 bytes are flipped.
-        var px = _readTex.GetPixels32();
         bool dump = forceDump || _autoDumpsLeft > 0;
         if (dump)
         {
@@ -180,12 +199,8 @@ public class CsiFramePublisher : MonoBehaviour
                   " " + PubWidth + "x" + PubHeight +
                   " encoding=rgb8 bytes=" + rgb.Length +
                   " seq=" + img.header.seq +
-                  (dump ? " dump=" + LastDumpPath : "") +
+                  (dump && LastDumpPath != null ? " dump=" + LastDumpPath : "") +
                   " (ros-server ignores this topic until Phase 2)");
-
-        _capturing = false;
-        if (_pendingCmdId != cmdId)
-            StartCoroutine(Capture(_pendingCmdId, false));
     }
 
     static Camera FindCsiCamera()
@@ -238,12 +253,21 @@ public class CsiFramePublisher : MonoBehaviour
 
     static string WritePng(Texture2D tex, int cmdId)
     {
-        string dir = DumpDir();
-        Directory.CreateDirectory(dir);
-        string name = "csi_cmd" + cmdId + "_" +
-                      System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".png";
-        string path = Path.Combine(dir, name);
-        File.WriteAllBytes(path, tex.EncodeToPNG());
-        return path;
+        try
+        {
+            string dir = DumpDir();
+            Directory.CreateDirectory(dir);
+            int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+            string name = "csi_cmd" + cmdId + "_p" + pid + "_" +
+                          System.DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".png";
+            string path = Path.Combine(dir, name);
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            return path;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[CsiFramePublisher] PNG dump failed (non-fatal): " + e.Message);
+            return null;
+        }
     }
 }

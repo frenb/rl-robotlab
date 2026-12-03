@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Mujoco;
 using UnityEngine;
 
 /// <summary>
@@ -95,6 +96,13 @@ public class Real2SimCourse : MonoBehaviour
     public bool generateOnAwake = true;
     public bool autoRegenerateInEditor = true;
 
+    [Header("MuJoCo Physics")]
+    [Tooltip("Attach MjGeom (Plane floor + Box fence walls) so MuJoCo simulates physical contacts at 1:1 SI scale.")]
+    public bool enableMujocoPhysics = false;
+    [Tooltip("Render dark fence corner posts and caps (visual only, Ignore Raycast layer), matching HomeTrackTerrainCfg.")]
+    public bool showFencePosts = false;
+    public Color fencePostColor = new Color(0.06f, 0.06f, 0.07f, 1f);
+
     private const string ROOT_NAME = "Real2SimTrack";
 
     [Serializable] public class Pt { public float x, y; }
@@ -107,6 +115,7 @@ public class Real2SimCourse : MonoBehaviour
 
     private static MaterialPropertyBlock _mpb;
     private Material _matMaterial;
+    private Material _wallMaterial;
 
     void Awake()
     {
@@ -217,17 +226,30 @@ public class Real2SimCourse : MonoBehaviour
         ShapeLane(layout);
 
         int walls = 0;
+        var postHeights = new Dictionary<(int, int), (Vector3 pos, float h)>();
         foreach (var p in layout.fence_panels ?? new Panel[0])
         {
             Vector3 a = Local(p.x1, p.y1), b = Local(p.x2, p.y2);
             float h = (p.height > 0f ? p.height : defaultPanelHeight) * scale;
-            if (PlaceWall(root.transform, a, b, h, wallLayer)) walls++;
+            if (PlaceWall(root.transform, a, b, h, wallLayer))
+            {
+                walls++;
+                if (showFencePosts)
+                {
+                    RecordPost(postHeights, a, h);
+                    RecordPost(postHeights, b, h);
+                }
+            }
         }
+        if (showFencePosts) PlaceFencePosts(root.transform, postHeights.Values);
 
         int goals = PlaceGoals(root.transform, layout);
 
         if (Application.isPlaying)
+        {
             StaticBatchingUtility.Combine(root);
+            Physics.SyncTransforms();
+        }
         Debug.Log($"[Real2SimCourse] {layout.name}: mat {w:0.#} x {l:0.#} sim units (scale {scale}), " +
                   $"{walls} walls, {goals} goals. Goal-1 findable={GameObject.Find("Goal-1") != null}.");
 
@@ -430,6 +452,22 @@ public class Real2SimCourse : MonoBehaviour
         floor.transform.localPosition = new Vector3(w * 0.5f, trackY - 0.1f, l * 0.5f);
         floor.transform.localScale = new Vector3(w + 2f * margin, 0.2f, l + 2f * margin);
         Tint(floor.GetComponent<Renderer>(), floorColor);
+        float matY = trackY + (enableMujocoPhysics ? 0.0003f : 0.01f);
+        if (enableMujocoPhysics)
+        {
+            var floorCol = floor.GetComponent<Collider>();
+            if (floorCol != null) floorCol.enabled = false;
+            var mjFloor = new GameObject("MuJoCoFloor");
+            mjFloor.layer = 2;
+            mjFloor.transform.SetParent(parent, false);
+            mjFloor.transform.localPosition = new Vector3(w * 0.5f, matY, l * 0.5f);
+            mjFloor.transform.localRotation = Quaternion.identity;
+            var mjGeom = mjFloor.AddComponent<MjGeom>();
+            mjGeom.ShapeType = MjShapeComponent.ShapeTypes.Plane;
+            mjGeom.Plane.Extents = new Vector2(w * 0.5f + margin, l * 0.5f + margin);
+            mjGeom.Mass = 0f;
+            mjGeom.Density = 0f;
+        }
 
         // A quad lies in XY facing -Z with UVs along +X/+Y; tipped 90 degrees
         // about X it faces up with the image's top toward +Z (layout +y),
@@ -438,7 +476,7 @@ public class Real2SimCourse : MonoBehaviour
         mat.name = "Road";
         mat.layer = 2;
         mat.transform.SetParent(parent, false);
-        mat.transform.localPosition = new Vector3(w * 0.5f, trackY + 0.01f, l * 0.5f);
+        mat.transform.localPosition = new Vector3(w * 0.5f, matY, l * 0.5f);
         mat.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
         mat.transform.localScale = new Vector3(w, l, 1f);
         var col = mat.GetComponent<Collider>();
@@ -468,8 +506,99 @@ public class Real2SimCourse : MonoBehaviour
         wall.transform.localRotation = Quaternion.LookRotation(d.normalized, Vector3.up);
         wall.transform.localScale = new Vector3(wallThickness, height, d.magnitude);
         var rend = wall.GetComponent<Renderer>();
-        if (showBarriers) Tint(rend, wallColor); else rend.enabled = false;
+        if (showBarriers)
+        {
+            if (wallColor.a < 0.999f)
+            {
+                if (_wallMaterial == null)
+                {
+                    var template = Resources.Load<Material>("Real2SimWallTransparent");
+                    if (template != null)
+                    {
+                        _wallMaterial = new Material(template)
+                        {
+                            name = "Real2SimWallTransparentInstance",
+                            hideFlags = HideFlags.DontSave
+                        };
+                    }
+                    else
+                    {
+                        _wallMaterial = new Material(Shader.Find("Standard"))
+                        {
+                            name = "Real2SimWallTransparent",
+                            hideFlags = HideFlags.DontSave
+                        };
+                        _wallMaterial.SetOverrideTag("RenderType", "Transparent");
+                        _wallMaterial.SetFloat("_Mode", 2f); // Fade
+                        _wallMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        _wallMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        _wallMaterial.SetInt("_ZWrite", 0);
+                        _wallMaterial.DisableKeyword("_ALPHATEST_ON");
+                        _wallMaterial.EnableKeyword("_ALPHABLEND_ON");
+                        _wallMaterial.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                        _wallMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                    }
+                }
+                _wallMaterial.color = wallColor;
+                _wallMaterial.SetFloat("_Glossiness", 0.25f);
+                rend.sharedMaterial = _wallMaterial;
+                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                rend.receiveShadows = false;
+            }
+            else
+            {
+                Tint(rend, wallColor);
+            }
+        }
+        else rend.enabled = false;
+        if (enableMujocoPhysics)
+        {
+            var mjWall = wall.AddComponent<MjGeom>();
+            mjWall.ShapeType = MjShapeComponent.ShapeTypes.Box;
+            mjWall.Box.Extents = Vector3.one * 0.5f;
+            mjWall.Mass = 0f;
+            mjWall.Density = 0f;
+        }
         return true;
+    }
+
+    private static void RecordPost(Dictionary<(int, int), (Vector3 pos, float h)> posts, Vector3 p, float h)
+    {
+        var key = (Mathf.RoundToInt(p.x * 1000f), Mathf.RoundToInt(p.z * 1000f));
+        if (posts.TryGetValue(key, out var existing))
+            posts[key] = (existing.pos, Mathf.Max(existing.h, h));
+        else
+            posts[key] = (p, h);
+    }
+
+    private void PlaceFencePosts(Transform parent, IEnumerable<(Vector3 pos, float h)> posts)
+    {
+        float postWidth = 0.018f * scale;
+        float capWidth = 0.024f * scale;
+        float capHeight = 0.022f * scale;
+        foreach (var entry in posts)
+        {
+            float postH = entry.h + 0.02f * scale;
+            var post = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            post.name = "FencePost";
+            post.layer = 2; // Ignore Raycast
+            post.transform.SetParent(parent, false);
+            post.transform.localPosition = entry.pos + new Vector3(0f, postH * 0.5f, 0f);
+            post.transform.localScale = new Vector3(postWidth, postH, postWidth);
+            var col = post.GetComponent<Collider>();
+            if (col != null) { if (Application.isPlaying) Destroy(col); else DestroyImmediate(col); }
+            Tint(post.GetComponent<Renderer>(), fencePostColor);
+
+            var cap = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cap.name = "FenceCap";
+            cap.layer = 2; // Ignore Raycast
+            cap.transform.SetParent(parent, false);
+            cap.transform.localPosition = entry.pos + new Vector3(0f, postH, 0f);
+            cap.transform.localScale = new Vector3(capWidth, capHeight, capWidth);
+            var capCol = cap.GetComponent<Collider>();
+            if (capCol != null) { if (Application.isPlaying) Destroy(capCol); else DestroyImmediate(capCol); }
+            Tint(cap.GetComponent<Renderer>(), fencePostColor);
+        }
     }
 
     private int PlaceGoals(Transform parent, Layout layout)

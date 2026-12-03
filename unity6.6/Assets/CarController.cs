@@ -46,7 +46,12 @@ public class CarController : MonoBehaviour {
     // component, so a public field would deserialize the stale inspector value
     // (0.8) baked into the prefab and ignore this code default.
     private float raycastLineWidth = 0.1f;
+    public float customRayLineWidth = 0f;
+    public float sphereCastRadius = 0.15f;
+    public float raycastDistance = 50f;
+    public float goalMarkerScale = 2f;
     public Transform raycastOrigin;
+    private MuJoCoCarDriver _mjDriver;
     private LineRenderer[] rayLineRenderers = new LineRenderer[29];
     private Material rayLineMaterial;
     private Transform rayLineParent;
@@ -106,6 +111,7 @@ public class CarController : MonoBehaviour {
     } 
     
     public void Start(){
+        _mjDriver = GetComponent<MuJoCoCarDriver>();
         SetUpGoalsArray();
         SetDirections();
         SetUpDirectionToAngle();
@@ -278,7 +284,7 @@ public class CarController : MonoBehaviour {
             // car's perception SphereCasts (otherwise it reads as an obstacle
             // parked on the goal).
             sphere.layer = 2;
-            sphere.transform.localScale = new Vector3(2, 2, 2);
+            sphere.transform.localScale = new Vector3(goalMarkerScale, goalMarkerScale, goalMarkerScale);
             SphereController sc = sphere.GetComponent<SphereController>();
             // animate=true would fade + self-destroy the sphere after 5s; the
             // marker must persist for as long as its goal is the target.
@@ -400,6 +406,7 @@ public class CarController : MonoBehaviour {
 
     
     public float GetSpeed(){
+        if (_mjDriver != null) return _mjDriver.GetForwardSpeed();
         // Signed forward speed (2026-07-19): dot product of world-space
         // velocity with the car's own forward axis, NOT rb.velocity.magnitude
         // (always >= 0). Needed because reversing is now physically possible
@@ -440,6 +447,7 @@ public class CarController : MonoBehaviour {
     }
     public float GetAngularVelocity()
     {
+        if (_mjDriver != null) return _mjDriver.GetAngularVelocity();
         Rigidbody rb = GetComponent<Rigidbody>();
         return rb.angularVelocity.magnitude;
     }
@@ -575,8 +583,9 @@ public class CarController : MonoBehaviour {
         Color c = hit ? Color.green : new Color(1f, 1f, 1f, 0.6f);
         lr.startColor = c;
         lr.endColor = c;
-        lr.startWidth = raycastLineWidth;
-        lr.endWidth = raycastLineWidth;
+        float lineW = customRayLineWidth > 0f ? customRayLineWidth : raycastLineWidth;
+        lr.startWidth = lineW;
+        lr.endWidth = lineW;
         if (!lr.enabled) lr.enabled = true;
         lr.SetPosition(0, start);
         lr.SetPosition(1, end);
@@ -602,22 +611,22 @@ public class CarController : MonoBehaviour {
         RaycastHit hitData = new RaycastHit();
         Vector3 dwn = transform.TransformDirection(Vector3.down);
         bool foundObject = false;
-        float radius = 0.15f;
+        float radius = sphereCastRadius;
         for(int i = -5; i < 5; i++){
             foundObject 
             = distToClosestObjectsBools[(int) d]
-            // Use `distance` (from DrawRayWrapper: d=50m * distanceMultiple)
+            // Use `distance` (from DrawRayWrapper: d=raycastDistance * distanceMultiple)
             // instead of 100,000,000 so forward diagonal rays don't shoot
             // across the entire loop interior and hit the far wall at 80+m.
             // The 50m cap matches the road corridor + a generous forward
             // look-ahead without crossing to the opposite side of the track.
-            = Physics.SphereCast(start+dwn*i*0.001f, radius, direction, out hitData, distance, layerMask);
+            = Physics.SphereCast(start+dwn*i*0.001f, radius, direction, out hitData, distance, layerMask, QueryTriggerInteraction.Ignore);
             if(foundObject)
                 break; 
         }
         
         bool hit = distToClosestObjectsBools[(int) d];
-        float drawLenOut = hit ? hitData.distance : 50f;
+        float drawLenOut = hit ? hitData.distance : raycastDistance;
         if (showRaycastGizmos)
         {
             Debug.DrawRay(start, direction.normalized * drawLenOut,
@@ -638,7 +647,6 @@ public class CarController : MonoBehaviour {
         }
     }
     float [] rotations = {0f}; //, 1f,2f,3f,4f,5f,-1f,-2f,-3f,-4f,-5f};
-    float d = 50f;
     public bool DrawRayWrapper(float angle, directions direction, float distanceMultiple)
     {
         bool hitSomething = false;
@@ -646,7 +654,7 @@ public class CarController : MonoBehaviour {
         Vector3 origin = raycastOrigin != null ? raycastOrigin.position : transform.position;
         foreach(float r in rotations)
         {
-            hitSomething = DrawRay(origin, Quaternion.AngleAxis(angle+r, Vector3.up) * fwd, d*distanceMultiple, Color.green, direction);
+            hitSomething = DrawRay(origin, Quaternion.AngleAxis(angle+r, Vector3.up) * fwd, raycastDistance*distanceMultiple, Color.green, direction);
             if(hitSomething)
                 break;
         }
@@ -786,13 +794,14 @@ public class CarController : MonoBehaviour {
     
     public void FixedUpdate()
     {
+        if (_mjDriver == null) _mjDriver = GetComponent<MuJoCoCarDriver>();
         Rigidbody rb = GetComponent<Rigidbody>();
         SetDirections();
         GetIntersectionDistance();
         UpdateGoalStates();
         velocities[1]=velocities[2];
         velocities[0]=velocities[1]; 
-        velocities[2]=rb.linearVelocity.magnitude;
+        velocities[2]=_mjDriver != null ? Mathf.Abs(_mjDriver.GetForwardSpeed()) : rb.linearVelocity.magnitude;
 
         positions[1]=positions[2];
         positions[0]=positions[1]; 
@@ -814,21 +823,28 @@ public class CarController : MonoBehaviour {
             // negative (braking) command from continuing to push the car
             // into reverse once it's already stopped, while leaving braking
             // while still rolling forward untouched.
-            motor = maxMotorTorque * ClampAccelerationForStandstill(acceleration);
+            float clampedAccel = ClampAccelerationForStandstill(acceleration);
+            motor = maxMotorTorque * clampedAccel;
             steering = maxSteeringAngle * angle;
-       
 
-            foreach (AxleInfo axleInfo in axleInfos) {
-                if (axleInfo.steering) {
-                    axleInfo.leftWheel.steerAngle = steering;
-                    axleInfo.rightWheel.steerAngle = steering;
+            if (_mjDriver != null)
+            {
+                _mjDriver.SetControls(angle, clampedAccel);
+            }
+            else
+            {
+                foreach (AxleInfo axleInfo in axleInfos) {
+                    if (axleInfo.steering) {
+                        axleInfo.leftWheel.steerAngle = steering;
+                        axleInfo.rightWheel.steerAngle = steering;
+                    }
+                    if (axleInfo.motor) {
+                        axleInfo.leftWheel.motorTorque = motor;
+                        axleInfo.rightWheel.motorTorque = motor;
+                    }
+                    ApplyLocalPositionToVisuals(axleInfo.leftWheel);
+                    ApplyLocalPositionToVisuals(axleInfo.rightWheel);
                 }
-                if (axleInfo.motor) {
-                    axleInfo.leftWheel.motorTorque = motor;
-                    axleInfo.rightWheel.motorTorque = motor;
-                }
-                ApplyLocalPositionToVisuals(axleInfo.leftWheel);
-                ApplyLocalPositionToVisuals(axleInfo.rightWheel);
             }
          }
     }
@@ -866,7 +882,7 @@ public class CarController : MonoBehaviour {
     }
     public bool HasCrashed()
     {
-        return collisions.Count > 0;
+        return collisions.Count > 0 || (_mjDriver != null && _mjDriver.HasCrashed);
     }
    
     public Vector3 GetPointOnMesh(Vector3[] meshPoints, GameObject road){
