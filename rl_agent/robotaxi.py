@@ -55,6 +55,7 @@ del _policy_t
 
 import random
 import os
+import re
 import math
 import shutil
 import tempfile
@@ -5198,6 +5199,76 @@ def get_jobs():
     debug_print(jobs)
     return jobs
 
+
+def _latest_learner_ckpt_step(job_id_str):
+    """Highest ckpt-N under /tmp/active/<id>/learner/train/checkpoints, or None."""
+    ckpt_dir = os.path.join("/tmp/active", job_id_str, "learner", "train",
+                            "checkpoints")
+    best = None
+    try:
+        for name in os.listdir(ckpt_dir):
+            m = re.match(r"ckpt-(\d+)\.index$", name)
+            if m:
+                n = int(m.group(1))
+                best = n if best is None or n > best else best
+    except OSError:
+        return None
+    return best
+
+
+def _settle_orphaned_pause_requests():
+    """Finish pause requests that no trainer is left to act on.
+
+    Only the trainer running a job turns PAUSE_REQUESTED into PAUSED
+    (its once-per-iteration _get_job_lifecycle_state poll). If that
+    trainer died first (stack restart, crash), the job stays
+    PAUSE_REQUESTED forever: get_jobs() never claims it, the Resume
+    button needs PAUSED, and Restart would start it from scratch.
+
+    Called once at trainer startup, when this trainer is running
+    nothing, so every PAUSE_REQUESTED car job is orphaned. Each one
+    becomes PAUSED; when it left resumable state on disk (a Learner
+    checkpoint for TRAIN, TFRecords for DEMO) it also gets
+    paused_at_step, so Resume takes the explicit-resume path instead
+    of a fresh start.
+    """
+    try:
+        orphans = list(db.jobs.find({
+            "$and": [{"status": "PAUSE_REQUESTED"},
+                     job_queue.robot_filter(job_queue.DEFAULT_ROBOT)],
+        }))
+    except Exception as e:  # noqa: BLE001
+        print(f"_settle_orphaned_pause_requests: lookup failed: {e}",
+              flush=True)
+        return
+    for job in orphans:
+        job_id_str = str(job["_id"])
+        try:
+            step = None
+            if job.get("job_type") == "TRAIN":
+                if _has_learner_checkpoint_for_job(job_id_str):
+                    step = _latest_learner_ckpt_step(job_id_str)
+                    if step is None:
+                        step = int(job.get("training_steps") or 0)
+            elif job.get("job_type") == "DEMO":
+                if demo_resume.detect_resume_for_demo_job(
+                        {**job, "status": "IN_PROGRESS"}):
+                    step = int(job.get("training_steps") or 0)
+            if step is not None:
+                update_job(job["_id"], step, "paused_at_step")
+            update_job(job["_id"], "PAUSED", "status")
+            print(
+                f"_settle_orphaned_pause_requests: {job_id_str} was "
+                f"PAUSE_REQUESTED with no trainer running it; marked "
+                f"PAUSED"
+                + (f" (paused_at_step={step}, resumable)." if step is not None
+                   else " (no saved state found; Resume starts fresh)."),
+                flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"_settle_orphaned_pause_requests: {job_id_str}: {e}",
+                  flush=True)
+
+
 def _signal_gym_switch(job):
     """Tell the Unity supervisors which gym binary this job wants.
 
@@ -8176,6 +8247,9 @@ def run_jobs_loop(num_envs=1):
     job_queue.start_heartbeat(db, job_queue.DEFAULT_ROBOT)
     import reward_tests
     reward_tests.requeue_interrupted(db, job_queue.DEFAULT_ROBOT)
+    # Nothing is running yet, so any PAUSE_REQUESTED car job lost its
+    # trainer before it could pause; finish the pause for it.
+    _settle_orphaned_pause_requests()
     print(f"Polling for jobs (num_envs={num_envs})...")
     queue_paused_logged = False
     while True:
