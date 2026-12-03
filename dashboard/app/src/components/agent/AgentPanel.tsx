@@ -101,7 +101,7 @@ function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }
           ) : item.approval === 'declined' ? (
             <><X className="h-3 w-3" /> declined</>
           ) : running ? (
-            <Spinner className="h-3 w-3" />
+            <><Spinner className="h-3.5 w-3.5 border-primary/30 border-t-primary" /><span>running</span></>
           ) : item.result?.ok ? (
             <Check className="h-3 w-3 text-emerald-600" />
           ) : (
@@ -200,8 +200,17 @@ function Thinking({ text, live }: { text: string; live: boolean }) {
     <div className="text-xs text-muted-foreground">
       <button onClick={() => setOpen(!open)} className="flex cursor-pointer items-center gap-1.5 hover:text-foreground">
         <ChevronRight className={cn('h-3 w-3 transition-transform', open && 'rotate-90')} />
-        <Brain className="h-3 w-3" />
-        {live ? <span className="animate-pulse">Thinking…</span> : 'Thought'}
+        {live ? (
+          <>
+            <Spinner className="h-3 w-3 border-primary/30 border-t-primary" />
+            <span className="font-medium text-foreground">Thinking…</span>
+          </>
+        ) : (
+          <>
+            <Brain className="h-3 w-3" />
+            <span>Thought</span>
+          </>
+        )}
       </button>
       {(open || live) && (
         <div className={cn('mt-1 whitespace-pre-wrap border-l-2 pl-3 italic leading-relaxed', live && !open && 'line-clamp-3')}>{text}</div>
@@ -412,7 +421,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chat.items]);
+  }, [chat.items, chat.busy]);
 
   const pageContext = () => ({
     page: window.location.pathname + window.location.search,
@@ -465,16 +474,53 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   ];
 
   const lastIndex = chat.items.length - 1;
+  const lastItem = chat.items[lastIndex];
+  const waitingApproval = chat.busy && chat.items.some(
+    (it) => it.kind === 'tool' && it.approval === 'pending' && !it.result,
+  );
+  const runningTool = chat.busy
+    ? [...chat.items].reverse().find(
+      (it): it is Extract<ChatItem, { kind: 'tool' }> =>
+        it.kind === 'tool' && !it.result && it.approval !== 'pending' && it.approval !== 'declined',
+    )
+    : undefined;
+  const working = chat.busy && !waitingApproval;
+  const lastIsLiveThinking = working && lastItem?.kind === 'thinking';
+  const lastIsRunningTool = working && lastItem?.kind === 'tool' && !lastItem.result && lastItem.approval !== 'pending' && lastItem.approval !== 'declined';
+  const showWorkingFooter = working && !lastIsLiveThinking && !lastIsRunningTool;
   const ctx = chat.context;
   const ctxPct = ctx?.limit ? Math.min(100, (ctx.used / ctx.limit) * 100) : 0;
   return (
     <aside className={cn('fixed inset-0 z-40 flex flex-col bg-background sm:static sm:z-auto sm:shrink-0 sm:border-l', wide ? 'sm:w-[min(760px,55vw)]' : 'sm:w-[420px]', hidden && 'hidden sm:hidden')}>
       <header className="flex items-center gap-1 border-b px-3 py-2.5">
-        <Sparkles className="mr-1 h-4 w-4 text-primary" />
+        {working ? (
+          <Spinner className="mr-1 h-4 w-4 shrink-0 border-primary/30 border-t-primary" />
+        ) : waitingApproval ? (
+          <Hand className="mr-1 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        ) : (
+          <Sparkles className="mr-1 h-4 w-4 shrink-0 text-primary" />
+        )}
         <div className="min-w-0 flex-1 leading-tight">
           <p className="text-sm font-semibold">SMART-E</p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            {status.isLoading ? 'Connecting…' : online ? `${status.data!.tools} tools` : status.data && !status.data.key ? 'No model API key in .env' : 'Offline'}
+          <p className={cn(
+            'truncate text-[11px]',
+            waitingApproval ? 'text-amber-600 dark:text-amber-400' : working ? 'text-primary' : 'text-muted-foreground',
+          )}>
+            {waitingApproval
+              ? 'Waiting for approval…'
+              : working
+                ? runningTool
+                  ? `Running ${runningTool.name}…`
+                  : lastIsLiveThinking
+                    ? 'Thinking…'
+                    : 'Working…'
+                : status.isLoading
+                  ? 'Connecting…'
+                  : online
+                    ? `${status.data!.tools} tools`
+                    : status.data && !status.data.key
+                      ? 'No model API key in .env'
+                      : 'Offline'}
           </p>
         </div>
         <Button size="icon" variant="ghost" title="Past chats" onClick={() => setShowHistory(!showHistory)} className={cn(showHistory && 'bg-muted')}>
@@ -553,7 +599,12 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
               </p>
             ),
           )}
-          {chat.busy && chat.items[lastIndex]?.kind === 'user' && <Spinner className="h-3.5 w-3.5" />}
+          {showWorkingFooter && (
+            <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
+              <Spinner className="h-3.5 w-3.5 shrink-0 border-primary/30 border-t-primary" />
+              <span>{runningTool ? `Running ${runningTool.name}…` : 'Working…'}</span>
+            </div>
+          )}
         </div>
       </OpenFileContext.Provider>
 
