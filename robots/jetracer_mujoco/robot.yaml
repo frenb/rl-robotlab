@@ -1,0 +1,50 @@
+# Declarative manifest for JetRacer (MuJoCo). Written by the import-robot skill
+# (scaffold_robot); published to db.robots when the jetracer_mujoco worker starts and
+# read by rl_agent/robots_registry.py.
+
+id: jetracer_mujoco
+display_name: JetRacer (MuJoCo)
+morphology: wheeled
+description: "1/18-scale Waveshare JetRacer (MuJoCo): sim2real-JetRacer-v1 3D model, 17-deg steering, 29-ray lidar, real2sim fenced home track (recreating real2sim2026.11.15-fences-Unity6.6-v13-lockstep-0.4s via mjlab + rsl_rl PPO -> ONNX)"
+badge_color: sky
+
+engine: mjlab_rsl_rl
+worker_queue_id: jetracer_mujoco
+models_dir: /jetracer_mujoco_rl/logs
+saved_models_subdir: jetracer_mujoco
+media_prefix: /jetracer_mujoco_rl/logs/
+checkpoint_format: pt
+export_formats: [onnx]
+recurrent: false
+default_task: Mjlab-Real2SimFences-Flat-JetRacer
+# Tasks this robot owns: every registered mjlab task id matching this pattern.
+task_pattern: "-JetRacer$"
+
+course_label: Task
+iter_label: Max iters
+default_job_types: [TRAIN, EVAL, EXPORT, VIDEO]
+
+deploy_shapes:
+  "Mjlab-Real2SimFences-Flat-JetRacer": [34, 2]
+supports:
+  eval: true
+  export: true
+  video: true
+  weakness_map: false
+  demos: false
+  unity_clients: false
+  reward_specs: false
+  live_view: false
+
+# Curriculum builder (rl_agent/curriculum). A warm start passes
+# --agent.resume, which restores the whole rsl_rl runner state, so carry is
+# all of these or none. Gates read an EVAL job's eval_results.
+curriculum:
+  enabled: true
+  budget_field: max_iterations
+  checkpoint_field: jetracer_mujoco_checkpoint
+  carry: [weights, optimizer, entropy, normalizer]
+  carry_atomic: true
+  carry_same_task: true
+  early_stop: false
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]

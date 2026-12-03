@@ -130,3 +130,7 @@ agent/.sessions/
 agent/.settings.json*
 agent/mcp.json
 agent/.model-catalog.json
+
+# Local JetRacer task demo clips/checkpoints (regenerate; do not version)
+rl_agent/jetracer/demo/
+

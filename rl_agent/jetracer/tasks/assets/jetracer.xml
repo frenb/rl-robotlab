@@ -1,0 +1,215 @@
+<mujoco model="jetracer">
+  <!--
+    Waveshare JetRacer ROS AI Kit (1/18-scale car), visual meshes exported
+    from unity6.6/Assets/JetRacer/sim2real-JetRacer-v1.fbx in 1:1 SI meters.
+
+    Frames: +X forward, +Y left, +Z up.
+    base_link sits at the center of the rear axle (ground is z = -0.03175 m in
+    the body frame, so base_link spawns at z = 0.03175 m + clearance).
+    Parallel steering: both front knuckles steer symmetrically around the
+    real kingpins (x = 0.15212 m, y = +/-0.06094 m).
+  -->
+  <compiler angle="radian" meshdir="meshes" discardvisual="false"/>
+
+  <default>
+    <joint damping="0.001" armature="0.0002"/>
+    <geom contype="1" conaffinity="1"/>
+  </default>
+
+  <asset>
+    <!-- Materials matching sim2real-JetRacer-v1.fbx -->
+    <material name="acrylic_black" rgba="0.015 0.015 0.018 1" specular="0.6" shininess="0.6"/>
+    <material name="alu_green" rgba="0.09 0.42 0.14 1" specular="0.8" shininess="0.5"/>
+    <material name="brass" rgba="0.85 0.65 0.15 1" specular="0.9" shininess="0.7"/>
+    <material name="cell_navy" rgba="0.03 0.06 0.18 1" specular="0.4" shininess="0.3"/>
+    <material name="chrome" rgba="0.78 0.78 0.80 1" specular="0.95" shininess="0.85"/>
+    <material name="dark_grey" rgba="0.10 0.10 0.12 1" specular="0.3" shininess="0.2"/>
+    <material name="ffc_white" rgba="0.84 0.85 0.87 1" specular="0.2" shininess="0.1"/>
+    <material name="led_amber" rgba="1.0 0.55 0.05 1" emission="0.4"/>
+    <material name="led_green" rgba="0.1 0.9 0.2 1" emission="0.4"/>
+    <material name="lidar_window" rgba="0.02 0.02 0.03 1" specular="0.7" shininess="0.7"/>
+    <material name="matte_black" rgba="0.035 0.035 0.04 1" specular="0.2" shininess="0.15"/>
+    <material name="mid_grey" rgba="0.32 0.32 0.35 1" specular="0.5" shininess="0.4"/>
+    <material name="motor_sage" rgba="0.55 0.68 0.55 1" specular="0.4" shininess="0.3"/>
+    <material name="pcb_green" rgba="0.03 0.20 0.08 1" specular="0.3" shininess="0.2"/>
+    <material name="rim_blue" rgba="0.03 0.16 0.85 1" specular="0.9" shininess="0.8"/>
+    <material name="tyre_rubber" rgba="0.055 0.055 0.06 1" specular="0.1" shininess="0.05"/>
+    <material name="wire_red" rgba="0.78 0.05 0.04 1" specular="0.2" shininess="0.1"/>
+
+    <!-- Chassis meshes -->
+    <mesh name="chassis__acrylic_black" file="chassis__acrylic_black.stl"/>
+    <mesh name="chassis__alu_green" file="chassis__alu_green.stl"/>
+    <mesh name="chassis__brass" file="chassis__brass.stl"/>
+    <mesh name="chassis__cell_navy" file="chassis__cell_navy.stl"/>
+    <mesh name="chassis__chrome" file="chassis__chrome.stl"/>
+    <mesh name="chassis__dark_grey" file="chassis__dark_grey.stl"/>
+    <mesh name="chassis__ffc_white" file="chassis__ffc_white.stl"/>
+    <mesh name="chassis__led_amber" file="chassis__led_amber.stl"/>
+    <mesh name="chassis__led_green" file="chassis__led_green.stl"/>
+    <mesh name="chassis__matte_black" file="chassis__matte_black.stl"/>
+    <mesh name="chassis__mid_grey" file="chassis__mid_grey.stl"/>
+    <mesh name="chassis__motor_sage" file="chassis__motor_sage.stl"/>
+    <mesh name="chassis__pcb_green" file="chassis__pcb_green.stl"/>
+    <mesh name="chassis__rim_blue" file="chassis__rim_blue.stl"/>
+    <mesh name="chassis__wire_red" file="chassis__wire_red.stl"/>
+
+    <!-- Lidar meshes -->
+    <mesh name="lidar__chrome" file="lidar__chrome.stl"/>
+    <mesh name="lidar__dark_grey" file="lidar__dark_grey.stl"/>
+    <mesh name="lidar__lidar_window" file="lidar__lidar_window.stl"/>
+    <mesh name="lidar__matte_black" file="lidar__matte_black.stl"/>
+    <mesh name="lidar__pcb_green" file="lidar__pcb_green.stl"/>
+
+    <!-- Knuckle meshes -->
+    <mesh name="knuckle_l__brass" file="knuckle_l__brass.stl"/>
+    <mesh name="knuckle_l__chrome" file="knuckle_l__chrome.stl"/>
+    <mesh name="knuckle_l__dark_grey" file="knuckle_l__dark_grey.stl"/>
+    <mesh name="knuckle_l__matte_black" file="knuckle_l__matte_black.stl"/>
+    <mesh name="knuckle_l__mid_grey" file="knuckle_l__mid_grey.stl"/>
+
+    <mesh name="knuckle_r__brass" file="knuckle_r__brass.stl"/>
+    <mesh name="knuckle_r__chrome" file="knuckle_r__chrome.stl"/>
+    <mesh name="knuckle_r__dark_grey" file="knuckle_r__dark_grey.stl"/>
+    <mesh name="knuckle_r__matte_black" file="knuckle_r__matte_black.stl"/>
+    <mesh name="knuckle_r__mid_grey" file="knuckle_r__mid_grey.stl"/>
+
+    <!-- Wheel meshes -->
+    <mesh name="wheel_fl__chrome" file="wheel_fl__chrome.stl"/>
+    <mesh name="wheel_fl__matte_black" file="wheel_fl__matte_black.stl"/>
+    <mesh name="wheel_fl__mid_grey" file="wheel_fl__mid_grey.stl"/>
+    <mesh name="wheel_fl__rim_blue" file="wheel_fl__rim_blue.stl"/>
+    <mesh name="wheel_fl__tyre_rubber" file="wheel_fl__tyre_rubber.stl"/>
+
+    <mesh name="wheel_fr__chrome" file="wheel_fr__chrome.stl"/>
+    <mesh name="wheel_fr__matte_black" file="wheel_fr__matte_black.stl"/>
+    <mesh name="wheel_fr__mid_grey" file="wheel_fr__mid_grey.stl"/>
+    <mesh name="wheel_fr__rim_blue" file="wheel_fr__rim_blue.stl"/>
+    <mesh name="wheel_fr__tyre_rubber" file="wheel_fr__tyre_rubber.stl"/>
+
+    <mesh name="wheel_rl__chrome" file="wheel_rl__chrome.stl"/>
+    <mesh name="wheel_rl__matte_black" file="wheel_rl__matte_black.stl"/>
+    <mesh name="wheel_rl__mid_grey" file="wheel_rl__mid_grey.stl"/>
+    <mesh name="wheel_rl__rim_blue" file="wheel_rl__rim_blue.stl"/>
+    <mesh name="wheel_rl__tyre_rubber" file="wheel_rl__tyre_rubber.stl"/>
+
+    <mesh name="wheel_rr__chrome" file="wheel_rr__chrome.stl"/>
+    <mesh name="wheel_rr__matte_black" file="wheel_rr__matte_black.stl"/>
+    <mesh name="wheel_rr__mid_grey" file="wheel_rr__mid_grey.stl"/>
+    <mesh name="wheel_rr__rim_blue" file="wheel_rr__rim_blue.stl"/>
+    <mesh name="wheel_rr__tyre_rubber" file="wheel_rr__tyre_rubber.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base_link" pos="0 0 0.03375">
+      <freejoint name="floating_base_joint"/>
+      <inertial pos="0.070 0 0.010" mass="1.37" diaginertia="0.00265 0.00715 0.00897"/>
+
+      <!-- Detailed visual meshes from sim2real-JetRacer-v1.fbx -->
+      <geom type="mesh" mesh="chassis__acrylic_black" material="acrylic_black" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__alu_green" material="alu_green" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__brass" material="brass" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__cell_navy" material="cell_navy" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__dark_grey" material="dark_grey" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__ffc_white" material="ffc_white" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__led_amber" material="led_amber" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__led_green" material="led_green" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__motor_sage" material="motor_sage" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__pcb_green" material="pcb_green" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__rim_blue" material="rim_blue" contype="0" conaffinity="0" group="1"/>
+      <geom type="mesh" mesh="chassis__wire_red" material="wire_red" contype="0" conaffinity="0" group="1"/>
+
+      <!-- Fast primitive collision box for GPU physics -->
+      <geom name="chassis_link_collision" type="box" pos="0.089 0 0.024" size="0.120 0.050 0.030" group="3"/>
+
+      <!-- RPLIDAR A1 scan plane at z_local = 0.10585 m (~0.138 m above ground) -->
+      <body name="laser_link" pos="0.09622 0 0.10585">
+        <inertial pos="0 0 0" mass="0.17" diaginertia="0.000075 0.000075 0.000104"/>
+        <geom type="mesh" mesh="lidar__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="lidar__dark_grey" material="dark_grey" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="lidar__lidar_window" material="lidar_window" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="lidar__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="lidar__pcb_green" material="pcb_green" contype="0" conaffinity="0" group="1"/>
+        <geom name="laser_link_collision" type="cylinder" pos="0 0 -0.015" size="0.035 0.025" group="3"/>
+      </body>
+
+      <!-- IMU site -->
+      <site name="imu" pos="0.060 0 0.020" size="0.005" group="5"/>
+
+      <!-- Real IMX219-160 CSI camera (v11): 170.1 mm ahead, 108 mm above ground, 9.8 deg down, 48.5 deg vFOV -->
+      <camera name="csi_camera" pos="0.1701 0 0.07625" xyaxes="0 -1 0 0.17021 0 0.98541" fovy="48.5"/>
+
+      <!-- Rear driven wheels (63.5 mm diameter x 25.4 mm wide) -->
+      <body name="rear_left_wheel_link" pos="0 0.0834 0">
+        <inertial pos="0 0 0" mass="0.05" diaginertia="0.0000153 0.0000252 0.0000153"/>
+        <joint name="rear_left_wheel_joint" type="hinge" axis="0 1 0" limited="false"/>
+        <geom type="mesh" mesh="wheel_rl__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rl__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rl__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rl__rim_blue" material="rim_blue" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rl__tyre_rubber" material="tyre_rubber" contype="0" conaffinity="0" group="1"/>
+        <geom name="rear_left_wheel_collision" type="cylinder" size="0.03175 0.0127"
+              euler="1.5707963 0 0" group="3"/>
+      </body>
+
+      <body name="rear_right_wheel_link" pos="0 -0.0834 0">
+        <inertial pos="0 0 0" mass="0.05" diaginertia="0.0000153 0.0000252 0.0000153"/>
+        <joint name="rear_right_wheel_joint" type="hinge" axis="0 1 0" limited="false"/>
+        <geom type="mesh" mesh="wheel_rr__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rr__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rr__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rr__rim_blue" material="rim_blue" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="wheel_rr__tyre_rubber" material="tyre_rubber" contype="0" conaffinity="0" group="1"/>
+        <geom name="rear_right_wheel_collision" type="cylinder" size="0.03175 0.0127"
+              euler="1.5707963 0 0" group="3"/>
+      </body>
+
+      <!-- Front steering knuckles (+/- 17 deg = +/- 0.2967 rad) -->
+      <body name="front_left_steering_link" pos="0.15212 0.06094 0.00055">
+        <inertial pos="0 0 0" mass="0.02" diaginertia="0.000002 0.000002 0.000002"/>
+        <joint name="front_left_steering_joint" type="hinge" axis="0 0 1"
+               limited="true" range="-0.2967 0.2967"/>
+        <geom type="mesh" mesh="knuckle_l__brass" material="brass" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_l__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_l__dark_grey" material="dark_grey" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_l__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_l__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+        <body name="front_left_wheel_link" pos="0.00028 0.01526 -0.00055">
+          <inertial pos="0 0 0" mass="0.05" diaginertia="0.0000153 0.0000252 0.0000153"/>
+          <joint name="front_left_wheel_joint" type="hinge" axis="0 1 0" limited="false"/>
+          <geom type="mesh" mesh="wheel_fl__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fl__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fl__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fl__rim_blue" material="rim_blue" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fl__tyre_rubber" material="tyre_rubber" contype="0" conaffinity="0" group="1"/>
+          <geom name="front_left_wheel_collision" type="cylinder" size="0.03175 0.0127"
+                euler="1.5707963 0 0" group="3"/>
+        </body>
+      </body>
+
+      <body name="front_right_steering_link" pos="0.15212 -0.06094 0.00055">
+        <inertial pos="0 0 0" mass="0.02" diaginertia="0.000002 0.000002 0.000002"/>
+        <joint name="front_right_steering_joint" type="hinge" axis="0 0 1"
+               limited="true" range="-0.2967 0.2967"/>
+        <geom type="mesh" mesh="knuckle_r__brass" material="brass" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_r__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_r__dark_grey" material="dark_grey" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_r__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+        <geom type="mesh" mesh="knuckle_r__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+        <body name="front_right_wheel_link" pos="0.00028 -0.01526 -0.00055">
+          <inertial pos="0 0 0" mass="0.05" diaginertia="0.0000153 0.0000252 0.0000153"/>
+          <joint name="front_right_wheel_joint" type="hinge" axis="0 1 0" limited="false"/>
+          <geom type="mesh" mesh="wheel_fr__chrome" material="chrome" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fr__matte_black" material="matte_black" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fr__mid_grey" material="mid_grey" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fr__rim_blue" material="rim_blue" contype="0" conaffinity="0" group="1"/>
+          <geom type="mesh" mesh="wheel_fr__tyre_rubber" material="tyre_rubber" contype="0" conaffinity="0" group="1"/>
+          <geom name="front_right_wheel_collision" type="cylinder" size="0.03175 0.0127"
+                euler="1.5707963 0 0" group="3"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
