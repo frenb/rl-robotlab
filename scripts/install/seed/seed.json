@@ -5,7 +5,7 @@
         "$oid": "6aafa685c2736b990584403f"
       },
       "name": "wCourseJetRacer2026.09.20-v13",
-      "file_path": "{{UNITY_BINARY_DIR}}\\wCourseJetRacer2026.09.20-v13\\robotaxi gym level 1.exe",
+      "file_path": "%LOCALAPPDATA%\\Programs\\rl-robotlab\\gyms\\wCourseJetRacer2026.09.20-v13\\robotaxi gym level 1.exe",
       "description": "W-course JetRacer on the donut_no_hint course (31-dim, no angle-to-goal). Reference spec: Goal-count speed (v4) reward with AWAC + BC + reward_scale1 (no curriculum) and the installed donut expert demos, read 31-wide.",
       "default_course_type": "donut_no_hint",
       "default_reward_design_id": "6a3350e52ddfadd149b0db2f",
@@ -27,7 +27,7 @@
         "$oid": "6abc6906a249d535d4d976e3"
       },
       "name": "FlyBrain-wCourseJetRacer2026.09.28-v49",
-      "file_path": "{{UNITY_BINARY_DIR}}\\wCourseJetRacer2026.09.28-v49\\robotaxi gym level 1.exe",
+      "file_path": "%LOCALAPPDATA%\\Programs\\rl-robotlab\\gyms\\wCourseJetRacer2026.09.28-v49\\robotaxi gym level 1.exe",
       "description": "W-course JetRacer driven through the fly connectome (fly-brain service) on the fly_donut_flow course. Reference spec: Goal-count speed (v4) reward with the AWAC + No-BC (no curriculum) design. Run one Unity client: the fly-brain service holds a single brain.",
       "default_course_type": "fly_donut_flow",
       "default_reward_design_id": "6a3350e52ddfadd149b0db2f",

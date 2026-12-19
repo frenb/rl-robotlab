@@ -599,7 +599,10 @@ export async function runTurn({ session, text, context, options, attachments = [
         },
       });
     if (reply.callMeta && Object.keys(reply.callMeta).length) session.callMeta = { ...session.callMeta, ...reply.callMeta };
-    session.messages.push({ role: 'assistant', content: reply.content });
+    const ended = reply.stop_reason !== 'tool_use' && reply.stop_reason !== 'pause_turn';
+    // A reply that stopped mid tool call (output limit, refusal) never runs it, so its half-written call isn't kept.
+    const content = ended ? reply.content.filter((b) => b.type !== 'tool_use') : reply.content;
+    if (content.length) session.messages.push({ role: 'assistant', content });
     addUsage(session, reply.usage);
     const u = reply.usage;
     session.context = { used: (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.output_tokens || 0), limit };
@@ -607,13 +610,14 @@ export async function runTurn({ session, text, context, options, attachments = [
 
     if (reply.stop_reason === 'pause_turn') continue;
     const calls = reply.content.filter((b) => b.type === 'tool_use');
-    if (reply.stop_reason !== 'tool_use' || !calls.length) {
+    if (ended || !calls.length) {
       const steered = takeInbox();
       if (steered.length) {
-        session.messages.push({ role: 'user', content: steered });
+        appendUserContent(session.messages, steered);
         continue;
       }
       const note = reply.stop_reason === 'max_tokens' ? 'The reply hit the output limit; say "continue" to carry on, or raise the effort.' : undefined;
+      if (note) saveNote(session, note);
       emit({ type: 'done', stop_reason: reply.stop_reason, ...(note ? { note } : {}) });
       return;
     }
@@ -625,5 +629,15 @@ export async function runTurn({ session, text, context, options, attachments = [
     }
     session.messages.push({ role: 'user', content: [...results, ...takeInbox()] });
   }
-  emit({ type: 'done', stop_reason: 'max_steps', note: `Stopped after ${config.maxSteps} steps; say "continue" to carry on.` });
+  const note = `Stopped after ${config.maxSteps} steps; say "continue" to carry on.`;
+  saveNote(session, note);
+  emit({ type: 'done', stop_reason: 'max_steps', note });
+}
+
+/** A note on why the answer ended, kept in the chat so it's still there after a reload. */
+function saveNote(session, note) {
+  const block = { type: 'text', text: `\n\n${note}` };
+  const last = session.messages[session.messages.length - 1];
+  if (last?.role === 'assistant') last.content.push(block);
+  else session.messages.push({ role: 'assistant', content: [block] });
 }

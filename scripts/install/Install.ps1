@@ -4,33 +4,56 @@
     GPU, from nothing to a first TRAIN job producing training steps.
 
 .DESCRIPTION
+    Installs the MuJoCo lab: the mjlab trainer images and the job workers
+    of the robots in $Robots, each training in its own container. -Unity
+    adds the Unity car stack (ros-server, the car trainer, fly-brain, the
+    Unity gyms, expert demos and a Unity client on this PC).
+
     Runs its phases in order. Each phase first checks whether its work is
     already done, so the script can be re-run at any time and resumes where
-    it stopped (including after the reboot WSL needs).
+    it stopped (including after the reboot WSL needs). Phases marked (Unity)
+    run only with -Unity.
 
       0 preflight   Windows build, RAM, disk, virtualization, NVIDIA driver,
                     winget, network
       1 wsl         WSL 2 (wsl --install --no-distribution; needs a reboot)
       2 git         Git for Windows (winget)
       3 docker      Docker Desktop (winget), engine running, GPU visible
-      4 workspace   Repo clone, sibling data folders, .env
-      5 images      ros-server + sim-controller images built and verified
-      6 unity       The starter gyms unpacked into <InstallDir>\UnityBinary\,
-                    the default one (v13) also into unity\Builds\latest\
-        demos       Expert-demo recording the donut TRAIN jobs start from
-      7 start       Stack up (containers, trainer, fly-brain, dashboard)
+      4 workspace   Repo clone with the trainer submodules, sibling data
+                    folders, .env
+      5 images      agent, curriculum-runner and the mjlab trainer images
+                    (beni_trainer, duck_trainer) built and verified; with
+                    -Unity also ros-server, sim-controller and fly-brain
+      6 unity       (Unity) The starter gyms unpacked into
+                    %LOCALAPPDATA%\Programs\rl-robotlab\gyms\, the default
+                    one (v13) also into unity\Builds\latest\
+        demos       (Unity) Expert-demo recording the donut TRAIN jobs start from
+      7 start       Stack up (MongoDB, dashboard with its web app built,
+                    SMART-E chat, curriculum and experiment runners; with
+                    -Unity also ros-server, the car trainer and fly-brain)
         seed        Starter gyms, reward design and experiment designs in
                     MongoDB (seed\seed.json). Each gym names its reference
                     course, reward design and experiment design; existing
                     documents only gain the fields they are missing
-        clients     -Clients Unity clients (default 1), each connected to its
-                    ros-server; more than one also starts ros-server-1..N-1
-        autostart   Startup-folder shortcut that restarts the Unity client
-                    supervisor at each sign-in (Start-ClientAtLogon.ps1)
-      8 firstjob    A short TRAIN job on the default gym with that gym's
-                    reference course and designs (no first eval; BC
-                    pretrain only if the design sets it), producing
-                    training steps and curves on the dashboard
+        snapshot    The published lab snapshot (release lab-snapshot): the
+                    runs, models, gyms, designs, curricula, leaderboard and
+                    training clips the dashboard shows (~17 GB, plus the
+                    Unity gym builds with -Unity; -NoSnapshot skips it,
+                    scripts\Restore-LabSnapshot.ps1 runs it later)
+        workers     The robots' job workers, each online on the dashboard
+                    (they register their tasks as gyms when they start)
+        chatkey     Optional model API key for the SMART-E chat, saved to
+                    .env (offers the hosted doctor's key; asks y/N with a
+                    20-second default of no; never fails the install)
+        clients     (Unity) -Clients Unity clients (default 1), each connected
+                    to its ros-server; more than one also starts ros-server-1..N-1
+        autostart   (Unity) Startup-folder shortcut that restarts the Unity
+                    client supervisor at each sign-in (Start-ClientAtLogon.ps1)
+      8 firstjob    A short TRAIN job producing training steps and curves on
+                    the dashboard: on jetracer_mujoco's default task, or with
+                    -Unity on the default Unity gym with that gym's reference
+                    course and designs (no first eval; BC pretrain only if
+                    the design sets it)
         optimize    Optional doctor review of PC settings (-Optimize, or
                     y/N with a 10-second default of no) while that job
                     trains, so GPU load under training is part of it
@@ -80,13 +103,20 @@
     Prefix for locally built image names, written to .env (IMAGE_PREFIX).
     Same purpose as -ProjectName.
 
+.PARAMETER Unity
+    Also install the Unity car stack: ros-server, sim-controller and
+    fly-brain images, the starter Unity gyms and expert demos, Unity clients
+    on this PC started now and at each sign-in, and a first job on the Unity
+    gym instead of jetracer_mujoco.
+
 .PARAMETER Clients
-    Number of Unity clients (1-4) started now and at each sign-in. More
-    than one also starts ros-server-1..N-1 (compose/scale.yml); the trainer
-    must then run with --num-envs N. Fly courses need 1. Default 1.
+    Number of Unity clients (1-4) started now and at each sign-in (-Unity).
+    More than one also starts ros-server-1..N-1 (compose/scale.yml); the
+    trainer must then run with --num-envs N. Fly courses need 1. Default 1.
 
 .PARAMETER FirstJobIterations
-    num_iterations of the first TRAIN job.
+    Iterations of the first TRAIN job. Default 100 (jetracer_mujoco), or
+    2000 with -Unity.
 
 .PARAMETER FirstJobWaitMinutes
     How long to wait for the first job to report training steps.
@@ -120,6 +150,10 @@
     Desktop, clear the build cache, run wsl --update). Fixes that affect
     other software, such as stopping another program on a needed port, still
     ask.
+
+.PARAMETER NoSnapshot
+    Skip the snapshot phase: the dashboard starts with only the starter gyms
+    and designs.
 
 .PARAMETER SelfTest
     Check the failure catalog (the project's entries in catalog\*.json beside
@@ -184,6 +218,10 @@
     Prepare-RlTest.ps1 next to it are found without options.
 
 .EXAMPLE
+    .\Install.ps1 -Unity
+    The MuJoCo lab plus the Unity car stack and one Unity client.
+
+.EXAMPLE
     .\Install.ps1 -DryRun
     Reports what is present and what would be installed; changes nothing.
 #>
@@ -196,8 +234,9 @@ param(
     [string]$UnityReleaseTag = 'v0.1',
     [string]$ProjectName = '',
     [string]$ImagePrefix = '',
+    [switch]$Unity,
     [ValidateRange(1, 4)][int]$Clients = 1,
-    [int]$FirstJobIterations = 2000,
+    [int]$FirstJobIterations = 0,
     [int]$FirstJobWaitMinutes = 30,
     [switch]$ExpectClean,
     [switch]$DryRun,
@@ -207,6 +246,7 @@ param(
     [switch]$Rebuild,
     [int]$BuildRetries = 6,
     [switch]$AutoFix,
+    [switch]$NoSnapshot,
     [switch]$SelfTest,
     [string]$Doctor = '',
     [string]$DoctorAssets = '',
@@ -255,8 +295,29 @@ $GymExeName     = 'robotaxi gym level 1.exe'
 $DemoJobId      = '64168c1b58d4d8ccdb76e721'
 $MinBuild       = 19045
 $CudaTestImage  = 'nvidia/cuda:11.0.3-base-ubuntu20.04'
-$BuildServices  = @('ros-server', 'sim-controller', 'fly-brain')
-$StartServices  = @('ros-server', 'mongo', 'mongo-express', 'sim-controller', 'dashboard', 'fly-brain')
+# The mjlab trainer images, each built by a service in its compose overlay
+# from a submodule; every robot in $Robots runs one of them.
+$Trainers = @(
+    @{ Service = 'beni-trainer'; Overlay = 'compose/beni.yml'; Submodule = 'third_party/open-beni' },
+    @{ Service = 'duck-trainer'; Overlay = 'compose/duck.yml'; Submodule = 'third_party/microduck_rl' }
+)
+# MuJoCo robots whose job workers the install starts; the first is the first job's.
+$Robots = @(
+    @{ Id = 'jetracer_mujoco'; Overlay = 'compose/jetracer_mujoco.yml'; Service = 'jetracer-mujoco-trainer' },
+    @{ Id = 'g1'; Overlay = 'compose/g1.yml'; Service = 'g1-trainer' },
+    @{ Id = 'openduck'; Overlay = 'compose/openduck.yml'; Service = 'openduck-trainer' },
+    @{ Id = 'microduck'; Overlay = 'compose/duck.yml'; Service = 'duck-trainer' }
+)
+$RobotCompose = @('-f', 'docker-compose.yml') + @(@($Trainers + $Robots) | ForEach-Object { $_.Overlay } | Select-Object -Unique | ForEach-Object { '-f', $_ })
+$UnityServices  = @('ros-server', 'sim-controller', 'fly-brain')
+$BuildServices  = @('agent', 'curriculum-runner') + @($Trainers | ForEach-Object { $_.Service })
+# experiment-engine runs the curriculum-runner image.
+$StartServices  = @('mongo', 'mongo-express', 'dashboard', 'agent', 'curriculum-runner', 'experiment-engine')
+if ($Unity) {
+    $BuildServices = $UnityServices + $BuildServices
+    $StartServices = $UnityServices + $StartServices
+}
+if (-not $FirstJobIterations) { $FirstJobIterations = if ($Unity) { 2000 } else { 100 } }
 $DockerExe      = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 
 $StateDir   = Join-Path $env:LOCALAPPDATA 'rl-robotlab-install'
@@ -264,8 +325,9 @@ $RunStamp   = Get-Date -Format 'yyyyMMdd-HHmmss'
 $ReportPath = Join-Path $StateDir 'install-report.json'
 $RunReportPath = Join-Path $StateDir "install-report-$RunStamp.json"
 $RepoDir    = Join-Path $InstallDir 'rl-robotlab'
-$UnityBinaryDir = Join-Path $InstallDir 'UnityBinary'
-$DefaultGymExe  = Join-Path $UnityBinaryDir "$($Gyms[0].Folder)\$GymExeName"
+# Gym documents (seed.json, the lab snapshot) name builds as %LOCALAPPDATA%\Programs\rl-robotlab\gyms\<folder>.
+$GymsDir = Join-Path $env:LOCALAPPDATA 'Programs\rl-robotlab\gyms'
+$DefaultGymExe  = Join-Path $GymsDir "$($Gyms[0].Folder)\$GymExeName"
 $RunOnceKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
 $RunOnceName = 'rl-robotlab-install'
 
@@ -444,7 +506,7 @@ function Invoke-Compose([string[]]$Arguments, [switch]$Quiet) {
 }
 
 function Get-ComposeImages {
-    $r = Invoke-Compose @('config', '--format', 'json') -Quiet
+    $r = Invoke-Compose ($RobotCompose + @('config', '--format', 'json')) -Quiet
     if ($r.Code -ne 0) { Stop-Phase "docker compose config failed: $($r.Out)" }
     $cfg = $r.Out | ConvertFrom-Json
     $map = @{}
@@ -820,7 +882,7 @@ function Invoke-Preflight {
     $cs = Get-CimInstance Win32_ComputerSystem
     $ramGb = [math]::Round($cs.TotalPhysicalMemory / 1GB)
     if ($ramGb -lt 15) { $problems += "$ramGb GB RAM; at least 16 GB is needed." }
-    elseif ($ramGb -lt 31) { Write-Warn "$ramGb GB RAM works for one Unity client; 32 GB is recommended." }
+    elseif ($ramGb -lt 31) { Write-Warn "$ramGb GB RAM works for one trainer at a time; 32 GB is recommended." }
     $notes += "$ramGb GB RAM"
 
     foreach ($drive in @($env:SystemDrive.TrimEnd(':'), (Split-Path -Qualifier $InstallDir).TrimEnd(':')) | Select-Object -Unique) {
@@ -1030,6 +1092,16 @@ function Get-StaleBundleClone {
     'behind'
 }
 
+# The trainer submodules not checked out at the commit the repo pins
+# ("git submodule status" marks them - or +). A clone, and the staged
+# bundle, carry none of them.
+function Get-MissingSubmodules {
+    $paths = @($Trainers | ForEach-Object { $_.Submodule })
+    $r = Invoke-Native 'git' (@('-C', $RepoDir, 'submodule', 'status', '--') + $paths) -Quiet
+    if ($r.Code -ne 0) { return $paths }
+    @($r.Out -split "`n" | Where-Object { $_ -match '^[-+U]\S+\s+(\S+)' } | ForEach-Object { $Matches[1] })
+}
+
 function Invoke-WorkspacePhase {
     Invoke-Phase 'workspace' "Repo and data folders in $InstallDir" -Detect {
         $haveRepo = Test-Path (Join-Path $RepoDir '.git\HEAD')
@@ -1037,9 +1109,11 @@ function Invoke-WorkspacePhase {
         $haveData = @('saved_models', 'mongodb', 'tfrecords' | Where-Object { -not (Test-Path (Join-Path $InstallDir $_)) }).Count -eq 0
         if ($haveRepo -and $haveEnv -and $haveData) {
             if ((Get-StaleBundleClone) -eq 'behind') { Write-Info "the repo is older than the staged $RepoUrl"; return $null }
+            $subs = @(Get-MissingSubmodules)
+            if ($subs) { Write-Info "trainer submodules not checked out: $($subs -join ', ')"; return $null }
             $sha = (Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--short', 'HEAD') -Quiet).Out.Trim()
             $br  = (Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--abbrev-ref', 'HEAD') -Quiet).Out.Trim()
-            return "repo at $RepoDir ($br@$sha), .env and data folders exist"
+            return "repo at $RepoDir ($br@$sha) with its trainer submodules, .env and data folders exist"
         }
     } -Install {
         $did = @()
@@ -1074,6 +1148,13 @@ function Invoke-WorkspacePhase {
             }
             $sha = (Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--short', 'HEAD') -Quiet).Out.Trim()
             $did += "cloned $Branch@$sha"
+        }
+        $subs = @(Get-MissingSubmodules)
+        if ($subs) {
+            # The submodule URLs are public GitHub repos, also for a clone of the staged bundle.
+            $r = Invoke-Native 'git' (@('-C', $RepoDir, 'submodule', 'update', '--init', '--') + $subs)
+            if ($r.Code -ne 0) { Stop-WithDiagnosis 'git' $r.Out "checking out the trainer submodules ($($subs -join ', ')) failed" }
+            $did += "checked out $($subs -join ', ')"
         }
         foreach ($d in 'saved_models', 'mongodb', 'tfrecords') {
             $p = Join-Path $InstallDir $d
@@ -1126,13 +1207,29 @@ set -eo pipefail
 python -c 'import flybrain, cupy, grpc, google.protobuf; print("flybrain", flybrain.__version__ if hasattr(flybrain, "__version__") else "ok", "grpc", grpc.__version__)'
 '@
 
+$AgentCheck = @'
+set -eo pipefail
+cd / && node -e "Promise.all([import('@cursor/sdk'), import('mongodb')]).then(() => console.log('cursor sdk and mongodb ok'))"
+docker compose version --short
+'@
+
+$CurriculumCheck = @'
+set -eo pipefail
+python -c 'import pymongo; print("pymongo", pymongo.version)'
+'@
+
+$TrainerCheck = @'
+set -eo pipefail
+cd / && python -c 'import mjlab, mujoco, mujoco_warp, torch, rsl_rl, pymongo, imageio_ffmpeg; print("mjlab ok, torch", torch.__version__, "mujoco", mujoco.__version__)' 2>&1 | tail -1
+'@
+
 function Test-Images {
     $images = Get-ComposeImages
     $evidence = @()
     foreach ($svc in $BuildServices) {
         $img = $images[$svc]
         if (-not (Test-Native 'docker' @('image', 'inspect', $img))) { return @{ ok = $false; why = "$img missing" } }
-        $check = switch ($svc) { 'sim-controller' { $SimCheck } 'fly-brain' { $FlyCheck } default { $RosCheck } }
+        $check = switch ($svc) { 'sim-controller' { $SimCheck } 'fly-brain' { $FlyCheck } 'agent' { $AgentCheck } 'curriculum-runner' { $CurriculumCheck } 'ros-server' { $RosCheck } default { $TrainerCheck } }
         $r = Invoke-InImage $img $check
         if ($r.Code -ne 0) { return @{ ok = $false; svc = $svc; why = "$img failed verification: $(($r.Out -split "`n" | Select-Object -Last 3) -join ' | ')"; out = $r.Out } }
         $evidence += "$img ok ($((($r.Out -split "`n") | Where-Object { $_ } | Select-Object -Last 2) -join ', '))"
@@ -1149,7 +1246,7 @@ function Build-Service([string]$Svc, [string]$Image, [switch]$NoCache) {
         Write-Info "Building $Svc ($Image), attempt $i of $BuildRetries. The first build takes 20-60 minutes; log: $buildLog"
         $buildArgs = @('build', '--progress=plain')
         if ($NoCache -and $i -eq 1) { $buildArgs += '--no-cache' }
-        $r = Invoke-Compose ($buildArgs + @($Svc)) -Quiet
+        $r = Invoke-Compose ($RobotCompose + $buildArgs + @($Svc)) -Quiet
         Add-Content -Path $buildLog -Value $r.Out
         if ($r.Code -eq 0) { return $i }
 
@@ -1229,7 +1326,7 @@ function Get-GymMarker([string]$Dir) {
 }
 
 function Install-Gym($Gym) {
-    $dest = Join-Path $UnityBinaryDir $Gym.Folder
+    $dest = Join-Path $GymsDir $Gym.Folder
     $asset = Get-VerifiedAsset "roboracer-gym-$($Gym.Folder).zip"
     $tmp = Join-Path $StateDir 'unity-unpack'
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
@@ -1239,7 +1336,7 @@ function Install-Gym($Gym) {
     if ($top.Count -eq 1 -and $top[0].PSIsContainer) { $root = $top[0].FullName }
     if (-not (Test-Path (Join-Path $root $GymExeName))) { Stop-Phase "$($asset.Source) has no '$GymExeName' at its top level" }
     if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
-    New-Item -ItemType Directory -Force $UnityBinaryDir | Out-Null
+    New-Item -ItemType Directory -Force $GymsDir | Out-Null
     Move-Item -LiteralPath $root -Destination $dest
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
     [pscustomobject]@{ gym = $Gym.Name; source = $asset.Source; sha256 = $asset.Sha256; installedAt = (Get-Date).ToString('s') } |
@@ -1251,21 +1348,21 @@ function Invoke-UnityPhase {
     $latest = Join-Path $RepoDir 'unity\Builds\latest'
     $default = $Gyms[0]
     Invoke-Phase 'unity' "Unity gyms ($(($Gyms | ForEach-Object { $_.Name }) -join ', '))" -Detect {
-        $missing = @($Gyms | Where-Object { -not (Get-GymMarker (Join-Path $UnityBinaryDir $_.Folder)) })
+        $missing = @($Gyms | Where-Object { -not (Get-GymMarker (Join-Path $GymsDir $_.Folder)) })
         $m = Get-GymMarker $latest
         if (-not $missing -and $m -and ($m.PSObject.Properties.Name -contains 'gym') -and $m.gym -eq $default.Name) {
-            return "$($Gyms.Count) gyms in $UnityBinaryDir; default $($default.Name) in unity\Builds\latest"
+            return "$($Gyms.Count) gyms in $GymsDir; default $($default.Name) in unity\Builds\latest"
         }
     } -Install {
         $done = @()
         foreach ($g in $Gyms) {
-            if (-not (Get-GymMarker (Join-Path $UnityBinaryDir $g.Folder))) { $done += Install-Gym $g }
+            if (-not (Get-GymMarker (Join-Path $GymsDir $g.Folder))) { $done += Install-Gym $g }
         }
         $stopped = Stop-UnityClients
         if ($stopped) { Write-Info "stopped $stopped running Unity client process(es) to replace unity\Builds\latest" }
         if (Test-Path $latest) { Remove-Item $latest -Recurse -Force }
         New-Item -ItemType Directory -Force $latest | Out-Null
-        Copy-Item -Path (Join-Path $UnityBinaryDir "$($default.Folder)\*") -Destination $latest -Recurse -Force
+        Copy-Item -Path (Join-Path $GymsDir "$($default.Folder)\*") -Destination $latest -Recurse -Force
         $installed = if ($done) { "unpacked $($done -join '; ')" } else { 'gyms already unpacked' }
         "$installed; default $($default.Name) copied into unity\Builds\latest"
     }
@@ -1413,18 +1510,26 @@ function Get-TrainerNumEnvs {
     if ($line -match '--num-envs\s+(\d+)') { [int]$Matches[1] } else { 1 }
 }
 
+# The web app is built when the dashboard starts; until then /app answers 503.
+function Test-AppServed {
+    try { (Invoke-WebRequest -Uri 'http://127.0.0.1/app/' -UseBasicParsing -TimeoutSec 10).StatusCode -eq 200 } catch { $false }
+}
+
 function Invoke-StartPhase {
     Invoke-Phase 'start' 'Start the stack' -NoExpectClean -Detect {
         if (-not (Test-Path $RepoDir)) { return $null }
         $running = @((Invoke-Compose @('ps', '--status', 'running', '--services') -Quiet).Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $missing = @($StartServices | Where-Object { $running -notcontains $_ })
-        if ($missing.Count -eq 0 -and (Test-TcpPort 10000) -and (Test-TcpPort 80)) {
-            $envs = Get-TrainerNumEnvs
-            if ($null -ne $envs -and $envs -ne $Clients) { Write-Info "the trainer runs with --num-envs $envs, $Clients wanted"; return $null }
-            return "services running: $($StartServices -join ', '); trainer --num-envs $Clients"
+        if ($missing.Count -eq 0 -and (Test-AppServed)) {
+            if (-not $Unity) { return "services running: $($StartServices -join ', ')" }
+            if (Test-TcpPort 10000) {
+                $envs = Get-TrainerNumEnvs
+                if ($null -ne $envs -and $envs -ne $Clients) { Write-Info "the trainer runs with --num-envs $envs, $Clients wanted"; return $null }
+                return "services running: $($StartServices -join ', '); trainer --num-envs $Clients"
+            }
         }
     } -Install {
-        if (Set-EnvSetting 'NUM_ENVS' $Clients) { Write-Info "NUM_ENVS=$Clients in .env; restarting the trainer with --num-envs $Clients interrupts a job it is running" }
+        if ($Unity -and (Set-EnvSetting 'NUM_ENVS' $Clients)) { Write-Info "NUM_ENVS=$Clients in .env; restarting the trainer with --num-envs $Clients interrupts a job it is running" }
         $mongoDir = Join-Path $InstallDir 'mongodb'
         if (-not (Get-ChildItem $mongoDir -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
             if (Set-MongoDataOwner) { Write-Info 'gave the empty mongodb folder to the Mongo user (uid 1001)' }
@@ -1442,17 +1547,21 @@ function Invoke-StartPhase {
             if ($r.Code -ne 0) { Stop-WithDiagnosis 'compose-up' $r.Out 'docker compose up failed' }
         }
         Assert-NoCrashLoop
-        if (-not (Wait-Until { Test-TcpPort 10000 } -TimeoutSec 120 -What 'ros-server on port 10000')) { Stop-Phase 'ros-server did not open port 10000 within 2 minutes' }
-        if (-not (Wait-Until { $null -ne (Get-TrainerNumEnvs) } -TimeoutSec 180 -What 'the trainer in sim-controller')) {
-            Stop-WithDiagnosis 'container' (Get-ServiceLogs @('sim-controller')) 'the trainer did not start in sim-controller within 3 minutes'
+        if ($Unity) {
+            if (-not (Wait-Until { Test-TcpPort 10000 } -TimeoutSec 120 -What 'ros-server on port 10000')) { Stop-Phase 'ros-server did not open port 10000 within 2 minutes' }
+            if (-not (Wait-Until { $null -ne (Get-TrainerNumEnvs) } -TimeoutSec 180 -What 'the trainer in sim-controller')) {
+                Stop-WithDiagnosis 'container' (Get-ServiceLogs @('sim-controller')) 'the trainer did not start in sim-controller within 3 minutes'
+            }
+            # First start generates its gRPC stubs and downloads the ~260 MB connectome.
+            $flyUp = { (Invoke-Compose @('exec', '-T', 'fly-brain', 'python', '-c', "import socket; socket.create_connection(('127.0.0.1', 50061), 2)") -Quiet).Code -eq 0 }
+            if (-not (Wait-Until $flyUp -TimeoutSec 900 -IntervalSec 10 -What 'fly-brain on port 50061 (first start downloads the connectome)')) {
+                Stop-WithDiagnosis 'container' (Get-ServiceLogs @('fly-brain')) 'fly-brain did not open port 50061 within 15 minutes'
+            }
         }
-        # First start generates its gRPC stubs and downloads the ~260 MB connectome.
-        $flyUp = { (Invoke-Compose @('exec', '-T', 'fly-brain', 'python', '-c', "import socket; socket.create_connection(('127.0.0.1', 50061), 2)") -Quiet).Code -eq 0 }
-        if (-not (Wait-Until $flyUp -TimeoutSec 900 -IntervalSec 10 -What 'fly-brain on port 50061 (first start downloads the connectome)')) {
-            Stop-WithDiagnosis 'container' (Get-ServiceLogs @('fly-brain')) 'fly-brain did not open port 50061 within 15 minutes'
+        if (-not (Wait-Until { Test-AppServed } -TimeoutSec 900 -IntervalSec 10 -What 'the dashboard (first start installs packages and builds the web app)')) {
+            Stop-WithDiagnosis 'container' (Get-ServiceLogs @('dashboard')) 'the dashboard did not serve its web app (http://localhost/app) within 15 minutes'
         }
-        $dash = if (Wait-Until { Test-TcpPort 80 } -TimeoutSec 300 -IntervalSec 10 -What 'the dashboard (first start runs npm install)') { 'dashboard up' } else { 'dashboard still starting' }
-        "services started: $($StartServices -join ', '); $dash"
+        "services started: $($StartServices -join ', '); dashboard serving http://localhost/app"
     }
 }
 
@@ -1532,17 +1641,18 @@ function Invoke-ClientsPhase {
 function Get-SeedJson {
     $path = Join-Path $RepoDir 'scripts\install\seed\seed.json'
     if (-not (Test-Path $path)) { Stop-Phase "seed file missing: $path" }
-    (Get-Content $path -Raw).Replace('{{UNITY_BINARY_DIR}}', $UnityBinaryDir.Replace('\', '\\'))
+    Get-Content $path -Raw
 }
 
 # On an empty data folder Mongo runs its first-time setup and then restarts,
-# so one successful ping is not enough; require three in a row.
+# and then elects itself primary of its one-member replica set (until then it
+# answers but refuses writes: "not primary"); require three primary answers in a row.
 function Wait-MongoReady([int]$TimeoutSec = 240) {
     $streak = 0
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
-        $r = Invoke-Mongo 'print(db.runCommand({ping: 1}).ok)'
-        if ($r.Code -eq 0 -and $r.Out -match '(?m)^1\s*$') { $streak++ } else { $streak = 0 }
+        $r = Invoke-Mongo 'print(db.hello().isWritablePrimary)'
+        if ($r.Code -eq 0 -and $r.Out -match '(?m)^true\s*$') { $streak++ } else { $streak = 0 }
         if ($streak -ge 3) { return $true }
         Start-Sleep -Seconds 5
     }
@@ -1568,7 +1678,7 @@ function Invoke-SeedPhase {
     } -Install {
         Write-Info 'waiting for MongoDB to finish starting (a new database restarts once after setup) ...'
         if (-not (Wait-MongoReady)) {
-            Stop-WithDiagnosis 'container' (Get-ServiceLogs @('mongo')) 'MongoDB did not answer within 4 minutes'
+            Stop-WithDiagnosis 'container' (Get-ServiceLogs @('mongo')) 'MongoDB did not become primary within 4 minutes'
         }
         $tmp = Join-Path $StateDir 'rl-seed.json'
         [IO.File]::WriteAllText($tmp, (Get-SeedJson), (New-Object Text.UTF8Encoding $false))
@@ -1583,8 +1693,140 @@ function Invoke-SeedPhase {
     }
 }
 
+function Invoke-SnapshotPhase {
+    $state = Join-Path $InstallDir 'saved_models\.lab-snapshot\installed.json'
+    Invoke-Phase 'snapshot' 'Lab snapshot: runs, models, gyms, designs and clips' -Detect {
+        if ($NoSnapshot) { return 'skipped (-NoSnapshot)' }
+        if (Test-Path $state) { return "restored before ($state); scripts\Restore-LabSnapshot.ps1 fetches newer ones" }
+    } -Install {
+        $size = if ($Unity) { 'about 19 GB with the Unity gym builds' } else { 'about 17 GB' }
+        Write-Info "downloading from release lab-snapshot of $GithubRepo ($size; an interrupted run resumes) ..."
+        $script = Join-Path $RepoDir 'scripts\Restore-LabSnapshot.ps1'
+        $restoreArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-Repo', $GithubRepo, '-Tag', 'lab-snapshot')
+        if (-not $Unity) { $restoreArgs += '-SkipGyms' }
+        $r = Invoke-Native 'powershell' $restoreArgs
+        if ($r.Code -ne 0) { Stop-Phase "snapshot restore failed: $(($r.Out -split "`n" | Select-Object -Last 5) -join ' | ')" }
+        $lines = $r.Out -split "`n"
+        $db = ($lines | Where-Object { $_ -match 'database: restored' } | Select-Object -Last 1)
+        $gyms = if ($Unity) { ($lines | Where-Object { $_ -match '^\s*gyms: ' } | Select-Object -Last 1) } else { 'Unity gym builds left out (-Unity installs them)' }
+        "$("$db".Trim()); $("$gyms".Trim())"
+    }
+}
+
 # ---------------------------------------------------------------------------
-# Phase 7c - Unity client at sign-in
+# Phase 7c - robot job workers
+# ---------------------------------------------------------------------------
+
+function Get-OnlineRobots {
+    try { @((Invoke-RestMethod -Uri 'http://127.0.0.1/api/v1/queue' -TimeoutSec 10).workers | Where-Object { $_.online } | ForEach-Object { $_.robot }) } catch { @() }
+}
+
+function Invoke-WorkersPhase {
+    $ids = @($Robots | ForEach-Object { $_.Id })
+    Invoke-Phase 'workers' "Robot job workers ($($ids -join ', '))" -Detect {
+        if (-not (Test-Path $RepoDir)) { return $null }
+        $online = Get-OnlineRobots
+        $missing = @($ids | Where-Object { $online -notcontains $_ })
+        if (-not $missing) { return "workers online: $($ids -join ', ')" }
+        Write-Info "workers not online: $($missing -join ', ')"
+    } -Install {
+        $r = Invoke-Compose ($RobotCompose + @('up', '-d', '--no-build', '--no-deps') + @($Robots | ForEach-Object { $_.Service }))
+        if ($r.Code -ne 0) { Stop-WithDiagnosis 'compose-up' $r.Out 'starting the robot workers failed' }
+        # A worker imports mjlab and registers its tasks as gyms before its first heartbeat.
+        $allOnline = { $online = Get-OnlineRobots; -not @($ids | Where-Object { $online -notcontains $_ }) }
+        if (-not (Wait-Until $allOnline -TimeoutSec 600 -IntervalSec 10 -What 'the robot workers to come online')) {
+            $online = Get-OnlineRobots
+            $down = @($Robots | Where-Object { $online -notcontains $_.Id })
+            $logs = (Invoke-Compose ($RobotCompose + @('logs', '--no-color', '--tail', '60') + @($down | ForEach-Object { $_.Service })) -Quiet).Out -replace "\x1b\[[0-9;]*m", ''
+            Stop-WithDiagnosis 'container' $logs "these robot workers did not come online within 10 minutes: $(($down | ForEach-Object { $_.Id }) -join ', ')"
+        }
+        "workers online: $($ids -join ', ')"
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Phase 7d - SMART-E chat model key
+# ---------------------------------------------------------------------------
+
+# The chat (agent container) reads these from the repo's .env; any one turns it on.
+$ChatKeys = @(
+    @{ Provider = 'anthropic'; Var = 'ANTHROPIC_API_KEY';     Label = 'Anthropic (Claude)' }
+    @{ Provider = 'openai';    Var = 'OPENAI_API_KEY';        Label = 'OpenAI (GPT)' }
+    @{ Provider = 'google';    Var = 'GOOGLE_GEMINI_API_KEY'; Label = 'Google (Gemini)' }
+    @{ Provider = 'xai';       Var = 'XAI_API_KEY';           Label = 'xAI (Grok)' }
+    @{ Provider = 'cursor';    Var = 'CURSOR_API_KEY';        Label = 'Cursor (all of the above through Cursor)' }
+)
+
+function Get-ChatKeyVar {
+    @($ChatKeys | ForEach-Object { $_.Var }) + @('GEMINI_API_KEY', 'GOOGLE_API_KEY') | Where-Object { Get-EnvValue $_ } | Select-Object -First 1
+}
+
+function Test-ChatServed {
+    try { [bool](Invoke-RestMethod -Uri 'http://127.0.0.1:8790/status' -TimeoutSec 10).key } catch { $false }
+}
+
+# Saves the key to .env (never to the report or log) and restarts the chat so it reads it.
+function Save-ChatKey([string]$Var, [string]$Key) {
+    [void](Set-EnvSetting $Var $Key)
+    $r = Invoke-Compose @('restart', 'agent') -Quiet
+    if ($r.Code -ne 0) { Write-Warn "could not restart the chat (docker compose restart agent): $(($r.Out -split "`n" | Select-Object -Last 1))"; return $false }
+    Wait-Until { Test-ChatServed } -TimeoutSec 90 -What 'the chat to load the key'
+}
+
+function Read-ChatKey {
+    Write-Host 'Which provider is the key from?' -ForegroundColor White
+    for ($i = 0; $i -lt $ChatKeys.Count; $i++) { Write-Host ("  {0}  {1}" -f ($i + 1), $ChatKeys[$i].Label) }
+    $a = (Read-Host 'Provider [1]').Trim()
+    if (-not $a) { $a = '1' }
+    if ($a -notmatch '^\d+$' -or [int]$a -lt 1 -or [int]$a -gt $ChatKeys.Count) { Write-Warn "'$a' is not one of the choices."; return $null }
+    $c = $ChatKeys[[int]$a - 1]
+    for ($try = 1; $try -le 2; $try++) {
+        $sec = Read-Host "    $($c.Var) (input hidden; Enter to skip)" -AsSecureString
+        $key = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+        if (-not $key) { return $null }
+        # Cursor has no key check here; the chat reports a bad one in its panel.
+        if ($c.Provider -eq 'cursor' -or (Test-DoctorApiKey $c.Provider $key)) { return [pscustomobject]@{ Var = $c.Var; Key = $key } }
+        Write-Warn "$($c.Provider) did not accept that API key."
+    }
+    $null
+}
+
+# Optional and never fatal: without a key the chat panel says so and refuses
+# messages; the rest of the lab works. Asks only on a console.
+function Invoke-ChatKeyPhase {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    Write-Phase '[chatkey] SMART-E chat model key'
+    $have = Get-ChatKeyVar
+    if ($have) { Add-Result 'chatkey' 'already-present' "$have set in .env" $sw.Elapsed.TotalSeconds; return }
+    $later = "add one of $(($ChatKeys | ForEach-Object { $_.Var }) -join ', ') to $RepoDir\.env, then: docker compose restart agent"
+    if (-not ([Environment]::UserInteractive -and $Host.Name -eq 'ConsoleHost')) {
+        Add-Result 'chatkey' 'skipped' "no key (not interactive); $later" $sw.Elapsed.TotalSeconds; return
+    }
+    try {
+        $saved = $null
+        if ($script:DoctorSpec -and $script:DoctorSpec.Kind -eq 'remote') {
+            $provider = ($script:DoctorSpec.Remote -split ':', 2)[0]
+            $var = $DoctorProviders[$provider].Vars[0]
+            $key = [Environment]::GetEnvironmentVariable($var, 'Process')
+            if ($key -and (Read-TimedYesNo "The SMART-E chat needs a model API key. Save the $provider key you gave the doctor to .env for it?" 20)) {
+                $saved = [pscustomobject]@{ Var = $var; Key = $key }
+            }
+        }
+        if (-not $saved -and (Read-TimedYesNo 'Set up the SMART-E chat now? It needs a model API key (Anthropic, OpenAI, Google, xAI or Cursor), saved in .env.' 20)) {
+            $saved = Read-ChatKey
+        }
+        if (-not $saved) { Add-Result 'chatkey' 'skipped' "no key given; $later" $sw.Elapsed.TotalSeconds; return }
+        $ok = Save-ChatKey $saved.Var $saved.Key
+        $outcome = if ($ok) { 'installed' } else { 'failed' }
+        Add-Result 'chatkey' $outcome "$($saved.Var) saved to .env; chat $(if ($ok) { 'has a key' } else { 'did not report a key (docker compose logs agent)' })" $sw.Elapsed.TotalSeconds
+    } catch {
+        Write-Warn "Setting up the chat key failed: $_"
+        Add-Result 'chatkey' 'failed' "$_; $later" $sw.Elapsed.TotalSeconds
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Phase 7e - Unity client at sign-in
 # ---------------------------------------------------------------------------
 
 function Get-AutostartShortcut {
@@ -1622,18 +1864,28 @@ function Invoke-AutostartPhase {
 # Phase 8 - first TRAIN job
 # ---------------------------------------------------------------------------
 
+$FirstJobRobot = if ($Unity) { 'roboracer' } else { $Robots[0].Id }
+# Car jobs inserted by mongosh carry no robot field.
+$FirstJobFilter = if ($Unity) { "{installer_first_job: true, robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, robot: '$FirstJobRobot'}" }
+
+function Get-FirstJobId {
+    $r = Invoke-Mongo "const j = db.jobs.findOne($FirstJobFilter, {_id: 1}); print(j ? j._id.toString() : '')"
+    if ($r.Code -ne 0) { return $null }
+    $id = ($r.Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Last 1)
+    if ($id -match '^[0-9a-f]{24}$') { $id } else { $null }
+}
+
 # Metric tags the dashboard reads from the first job's event files, or -1 while it can't.
 function Get-MetricTagCount {
-    $r = Invoke-Mongo "const j = db.jobs.findOne({installer_first_job: true}, {_id: 1}); print(j ? j._id.toString() : '')"
-    $id = ($r.Out -split "`n" | Where-Object { $_ } | Select-Object -Last 1)
-    if ($r.Code -ne 0 -or -not $id) { return -1 }
+    $id = Get-FirstJobId
+    if (-not $id) { return -1 }
     try {
-        @((Invoke-RestMethod -Uri "http://127.0.0.1/api/v1/runs/$($id.Trim())/tags" -TimeoutSec 10).tags).Count
+        @((Invoke-RestMethod -Uri "http://127.0.0.1/api/v1/runs/$id/metrics/tags" -TimeoutSec 10).tags).Count
     } catch { -1 }
 }
 
 function Get-FirstJobStatus {
-    $r = Invoke-Mongo "const j = db.jobs.findOne({installer_first_job: true}, {status: 1}); print(j ? j.status : 'NONE')"
+    $r = Invoke-Mongo "const j = db.jobs.findOne($FirstJobFilter, {status: 1}); print(j ? j.status : 'NONE')"
     if ($r.Code -ne 0) { return 'ERROR' }
     ($r.Out -split "`n" | Where-Object { $_ } | Select-Object -Last 1).Trim()
 }
@@ -1645,20 +1897,61 @@ function Get-TrainLines {
 }
 
 function Stop-TrainerFailure([string]$Message) {
+    if (-not $Unity) {
+        $svc = ($Robots | Where-Object { $_.Id -eq $FirstJobRobot }).Service
+        $text = (Invoke-Compose ($RobotCompose + @('logs', '--no-color', '--tail', '300', $svc)) -Quiet).Out -replace "\x1b\[[0-9;]*m", ''
+        Stop-WithDiagnosis 'trainer' $text "$Message (log: docker compose logs $svc; job logs in saved_models\$FirstJobRobot\jobs)"
+    }
     $out = Join-Path $RepoDir 'rl_agent\robotaxi.out'
     $text = if (Test-Path $out) { (Get-Content $out -Tail 300) -join "`n" } else { '' }
     Stop-WithDiagnosis 'trainer' $text "$Message (log: $out)"
 }
 
+# Queues the first job the way the dashboard's New-job form does, on the
+# robot's default task (robots\<id>\robot.yaml), which its worker registered
+# as a gym when it started.
+function Add-MujocoFirstJob {
+    $manifest = Join-Path $RepoDir "robots\$FirstJobRobot\robot.yaml"
+    $line = Get-Content $manifest -ErrorAction SilentlyContinue | Where-Object { $_ -match '^default_task:\s*(\S+)' } | Select-Object -First 1
+    if (-not $line) { Stop-Phase "no default_task in $manifest" }
+    $task = ($line -replace '^default_task:\s*', '').Trim()
+    $body = @{ robot = $FirstJobRobot; job_type = 'TRAIN'; name = 'installer first job'; gym_id = "${FirstJobRobot}:$task"
+               budget = $FirstJobIterations; video = $true } | ConvertTo-Json
+    try {
+        $resp = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1/api/v1/runs' -ContentType 'application/json' -Body $body -TimeoutSec 30
+    } catch {
+        Stop-Phase "the dashboard refused the first job: $(if ($_.ErrorDetails) { $_.ErrorDetails.Message } else { $_.Exception.Message })"
+    }
+    $id = $resp.run.id
+    $r = Invoke-Mongo "db.jobs.updateOne({_id: ObjectId('$id')}, {`$set: {installer_first_job: true}})"
+    if ($r.Code -ne 0) { Stop-Phase "could not mark job $id as the installer's first job: $($r.Out)" }
+    Write-Info "Queued job $id ($FirstJobRobot, $task, $FirstJobIterations iterations)"
+}
+
 function Invoke-FirstJobPhase {
-    Invoke-Phase 'firstjob' "First TRAIN job ($FirstJobIterations iterations on $($Gyms[0].Name))" -Detect {
+    $on = if ($Unity) { $Gyms[0].Name } else { "$FirstJobRobot's default task" }
+    Invoke-Phase 'firstjob' "First TRAIN job ($FirstJobIterations iterations on $on)" -Detect {
         if (-not (Test-Path $RepoDir)) { return $null }
         $s = Get-FirstJobStatus
         if ($s -in 'IN_PROGRESS', 'DONE') { return "installer's first job already exists (status $s)" }
     } -Install {
         if ((Get-FirstJobStatus) -eq 'FAILED') {
-            [void](Invoke-Mongo "db.jobs.updateMany({installer_first_job: true, status: 'FAILED'}, {`$set: {installer_first_job: false}})")
+            $failed = $FirstJobFilter -replace '^\{', "{status: 'FAILED', "
+            [void](Invoke-Mongo "db.jobs.updateMany($failed, {`$set: {installer_first_job: false}})")
             Write-Info 'the previous first job failed; queueing a new one'
+        }
+        if (-not $Unity) {
+            if ((Get-FirstJobStatus) -eq 'NONE') { Add-MujocoFirstJob }
+            if (-not (Wait-Until { (Get-FirstJobStatus) -in 'IN_PROGRESS', 'DONE', 'FAILED' } -TimeoutSec 600 -IntervalSec 10 -What "the $FirstJobRobot worker to pick up the job")) {
+                Stop-TrainerFailure "the $FirstJobRobot worker did not start the job within 10 minutes (status $(Get-FirstJobStatus))"
+            }
+            # The first job on a new install also compiles the MuJoCo Warp kernels.
+            $ok = Wait-Until { (Get-MetricTagCount) -gt 0 -or (Get-FirstJobStatus) -eq 'FAILED' } -TimeoutSec ($FirstJobWaitMinutes * 60) -IntervalSec 20 -What 'training curves on the dashboard'
+            if ((Get-FirstJobStatus) -eq 'FAILED') { Stop-TrainerFailure 'the first training job failed' }
+            if (-not $ok) { Stop-TrainerFailure "no training curves on the dashboard after $FirstJobWaitMinutes minutes (http://localhost/app/runs)" }
+            $run = try { Invoke-RestMethod -Uri "http://127.0.0.1/api/v1/runs/$(Get-FirstJobId)" -TimeoutSec 10 } catch { $null }
+            $progress = if ($run -and $run.run) { "$($run.run.percent_complete)% of $FirstJobIterations iterations" } else { 'training' }
+            return "job $(Get-FirstJobStatus); $progress; $(Get-MetricTagCount) metric tags"
         }
         if ((Get-FirstJobStatus) -eq 'NONE') {
             # No eval before the first training step, and no BC pretrain
@@ -1965,7 +2258,8 @@ Start-Transcript -Path $LogPath -Append | Out-Null
 Write-Host "InstallZero: rl-robotlab  (log: $LogPath)" -ForegroundColor White
 Write-Host "Install folder: $InstallDir"
 Write-Host "Code: $RepoUrl ($Branch)"
-Write-Host "Gyms and demos: $(if ($AssetDir) { $AssetDir } else { "https://github.com/$GithubRepo/releases/tag/$UnityReleaseTag" })"
+Write-Host "Robots: $(($Robots | ForEach-Object { $_.Id }) -join ', ')$(if ($Unity) { ', plus the Unity car stack' } else { ' (MuJoCo; -Unity adds the Unity car stack)' })"
+if ($Unity) { Write-Host "Unity gyms and demos: $(if ($AssetDir) { $AssetDir } else { "https://github.com/$GithubRepo/releases/tag/$UnityReleaseTag" })" }
 if ($DryRun) { Write-Host 'Dry run: nothing will be changed.' -ForegroundColor Yellow }
 Remove-ItemProperty -Path $RunOnceKey -Name $RunOnceName -ErrorAction SilentlyContinue
 if (-not $DryRun) {
@@ -1999,13 +2293,20 @@ try {
     Invoke-WorkspacePhase
     if (-not $DryRun -or (Test-Path $RepoDir)) {
         Invoke-ImagesPhase
-        Invoke-UnityPhase
-        Invoke-DemosPhase
+        if ($Unity) {
+            Invoke-UnityPhase
+            Invoke-DemosPhase
+        }
         if (-not $DryRun) {
             Invoke-StartPhase
             Invoke-SeedPhase
-            Invoke-ClientsPhase
-            Invoke-AutostartPhase
+            Invoke-SnapshotPhase
+            Invoke-WorkersPhase
+            Invoke-ChatKeyPhase
+            if ($Unity) {
+                Invoke-ClientsPhase
+                Invoke-AutostartPhase
+            }
             if (-not $NoFirstJob) { Invoke-FirstJobPhase }
             Invoke-OptimizeCheck
         }
@@ -2041,7 +2342,10 @@ try {
         Write-Host '  Dashboard      http://localhost'
         Write-Host '  Runs & curves  http://localhost/app/runs'
         Write-Host '  Mongo Express  http://127.0.0.1:8081'
-        Write-Host "  Trainer log    $RepoDir\rl_agent\robotaxi.out"
+        Write-Host "  Robot workers  $(($Robots | ForEach-Object { $_.Id }) -join ', ') (job logs in $InstallDir\saved_models\<robot>\jobs)"
+        if ($Unity) { Write-Host "  Car trainer    $RepoDir\rl_agent\robotaxi.out" }
+        if (Get-ChatKeyVar) { Write-Host '  SMART-E chat   Ctrl+/ on the dashboard' }
+        else { Write-Host "  SMART-E chat   needs a model key: add one of $(($ChatKeys | ForEach-Object { $_.Var }) -join ', ') to $RepoDir\.env, then docker compose restart agent" -ForegroundColor Yellow }
         Show-OptimizeSummary
     }
     Stop-Transcript -ErrorAction SilentlyContinue | Out-Null

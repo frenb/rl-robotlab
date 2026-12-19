@@ -6,7 +6,7 @@ import { cursorCatalog, cursorProblem, dropAgent } from './cursor.js';
 import { catalogProblem } from './catalog.js';
 import { defaultModel, listModels } from './models.js';
 import { PROVIDERS, providerProblems } from './openai.js';
-import { deleteSession, listSessions, loadSession, newSession, saveSession } from './sessions.js';
+import { deleteSession, listSessions, loadSession, newSession, openSessions, saveSession } from './sessions.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { Toolbox } from './toolbox.js';
 import { shell } from './shell.js';
@@ -320,6 +320,10 @@ server.on('error', (e) => {
 
 server.listen(config.port, config.host, async () => {
   console.log(`robot-lab agent bridge on http://${config.host}:${config.port} (model ${config.model})`);
+  openSessions().then(
+    () => console.log(`Chats: ${config.sessionStore === 'files' ? config.sessionsDir : `Mongo ${config.databaseName}.agent_sessions`}`),
+    (e) => console.warn(`Chats: ${e.message}; retried on the next request`),
+  );
   if (!hasKey()) console.warn(`No model key: ${NO_KEY}. Chats will be refused.`);
   const s = await status();
   console.log(s.mcp === 'ok' ? `roboracer-console: ${s.servers[mcp.name]}` : `roboracer-console failed to start: ${s.error}`);

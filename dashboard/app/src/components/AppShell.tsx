@@ -156,9 +156,7 @@ export function AppShell() {
     <div className="flex h-full">
       <aside className="flex w-14 shrink-0 flex-col gap-5 overflow-y-auto border-r bg-sidebar py-4 lg:w-60">
         <div className="flex items-center gap-2 px-3.5 lg:px-5">
-          <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-            <Bot className="h-4 w-4" />
-          </div>
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="h-7 w-7 max-w-none shrink-0 rounded-lg" />
           <div className="hidden leading-tight lg:block">
             <p className="text-sm font-semibold">Robot Lab</p>
             <p className="text-[11px] text-muted-foreground">

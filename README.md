@@ -159,7 +159,7 @@ Adding a new robot no longer means duplicating trainer scripts, reward pipelines
   - **`roboracer` (car):** Up to four parallel Unity 6.6 clients on the Windows host connect via ROS-TCP to containerized ROS Noetic bridges, driven over gRPC by the TF-Agents SAC/AWAC trainer (`rl_agent/robotaxi.py`).
   - **Legged & wheel-legged robots (`microduck`, `openbeni`, `go1`, `g1`, `pupper`, `qmini`, `tron1`, `aliengo`):** GPU-accelerated MuJoCo Warp (`mjlab`) + `rsl_rl` PPO workers declared via `compose/<robot>.yml` and `robots/<robot>/robot.yaml`.
 - **Orchestration & Storage:** MongoDB stores jobs, models, metrics, trajectories, reward/experiment designs, curricula, and experiment arms. The curriculum runner (`rl_agent/curriculum/service.py`) and experiment engine (`rl_agent/experiments/service.py`) reload robot manifests dynamically with zero downtime.
-- **Dashboard & Agent Bridge:** An Express + React web console (`dashboard/`, served on `http://localhost`) streams live MongoDB changes over WebSocket (`/api/v1/live`), while the host-side bridge (`agent/`, port `8790`) powers the embedded SMART-E assistant and bridges to `mcp/console`.
+- **Dashboard & Agent Bridge:** An Express + React web console (`dashboard/`, served on `http://localhost`) streams live MongoDB changes over WebSocket (`/api/v1/live`), while the bridge (`agent/`, port `8790`, the compose `agent` service; see [docs/lab-runner-plan.md](docs/lab-runner-plan.md)) powers the embedded SMART-E assistant and bridges to `mcp/console`.
 
 The [platform overview diagram](docs/images/readme-platform-overview.png) walks through the full user journey.
 
@@ -198,7 +198,7 @@ The **Insights** tab maps per-gate crash rate, slowness, and pre-crash risk acro
 
 ## Quickstart
 
-**Requirements:** Windows 10 or 11, an NVIDIA GPU with a current driver, ~60 GB free disk, and 30–60 minutes for the first build.
+**Requirements:** Windows 10 or 11, an NVIDIA GPU with a current driver, ~85 GB free disk (~65 GB with `-NoSnapshot`), and 30–60 minutes for the first build.
 
 Install via [InstallZero](https://github.com/InstallZero/installzero) (an agentic installer that diagnoses its own failures): download [installzero.exe](https://github.com/frenb/rl-robotlab/releases/latest/download/installzero.exe) from the latest release and open it, or run in PowerShell (non-admin):
 
@@ -206,19 +206,21 @@ Install via [InstallZero](https://github.com/InstallZero/installzero) (an agenti
 irm https://raw.githubusercontent.com/frenb/rl-robotlab/main/install.ps1 | iex
 ```
 
-InstallZero follows [`install.md`](install.md): checks WSL 2, Git, and Docker Desktop, builds the images, pulls Unity gyms and expert demos, starts the stack, launches a Unity client, and queues a short first training job.
+InstallZero follows [`install.md`](install.md): checks WSL 2, Git, and Docker Desktop, builds the images (including the mjlab trainers from the `third_party` submodules), starts the stack, restores the shared lab snapshot (runs, models, gyms, designs, curricula and training clips), starts the MuJoCo robot workers (jetracer_mujoco, g1, openduck, microduck), and queues a short first training job on jetracer_mujoco. The Unity car stack (ros-server, the car trainer, fly-brain, Unity gyms, expert demos and a Unity client on this PC) is opt-in: set `$env:RL_UNITY = '1'` before installing, or run `scripts/install/Install.ps1 -Unity`.
 
 When it finishes:
 
 - **Dashboard & Hangar:** http://localhost
 - **Runs & Live Curves:** http://localhost/app/runs
 - **Model Comparison:** http://localhost/app/compare
-- **In-App SMART-E Assistant:** press `Ctrl+/` (runs on host bridge `agent/` — copy `.env.example` to `.env` and set at least one LLM key or `CURSOR_API_KEY`)
+- **In-App SMART-E Assistant:** press `Ctrl+/` (runs in the `agent` container; it needs one model key in the repo's `.env`: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GEMINI_API_KEY`, `XAI_API_KEY` or `CURSOR_API_KEY`, then `docker compose restart agent`. `Install.ps1` offers to save one during the install)
 
 ### Day-to-Day Commands
 
-- **Installer flags:** `--model google --skip firstjob`, `--plan` (preview), `--agent <model>`, or `%LOCALAPPDATA%\installzero\bin\installzero.exe install` to resume/repair. Manual script: `scripts/install/Install.ps1` (`-Clients N`, `-DryRun`).
+- **Installer flags:** `--model google --skip firstjob`, `--plan` (preview), `--agent <model>`, or `%LOCALAPPDATA%\installzero\bin\installzero.exe install` to resume/repair. Manual script: `scripts/install/Install.ps1` (`-Unity`, `-Unity -Clients N`, `-DryRun`).
 - **Uninstall:** `installzero uninstall rl-robotlab` (`--keep-packages`, `--data`), or `irm https://raw.githubusercontent.com/frenb/rl-robotlab/main/uninstall.ps1 | iex`.
+- **Sharing the lab:** `scripts\Publish-LabSnapshot.ps1` publishes this machine's runs, models, gyms, designs, curricula, leaderboard and training clips, plus the Unity builds its active gyms use (~19 GB), to the public `lab-snapshot` release; it uploads only archives that changed and refuses fields that look like credentials or name a path on this machine. Collaborators get it at install, or later with `scripts\Restore-LabSnapshot.ps1` (re-run for newer snapshots; `-Robot g1,go1`, `-SkipMedia` or `-SkipGyms` to fetch less).
+- **Where things go:** data (`saved_models`, `mongodb`, `tfrecords`) sits next to the repo clone; Unity gym builds are per-user programs in `%LOCALAPPDATA%\Programs\rl-robotlab\gyms\<build>`. Gym documents store that path with `%LOCALAPPDATA%` unexpanded, and the client wrapper and runner expand it on each machine. Left out: checkpoints, per-step training telemetry (so the car's weakness map starts empty), SMART-E chats and research.
 - **Manual setup & operations:** [`docs/setup.md`](docs/setup.md) and [`docs/operations.md`](docs/operations.md).
 - **Adding a new robot or MuJoCo model:** ask SMART-E or Cursor to import a robot or point it at a public MuJoCo repo from [`skills/import-robot/robot-index.yaml`](skills/import-robot/robot-index.yaml) (follows [`skills/author-task/SKILL.md`](skills/author-task/SKILL.md) and [`skills/import-robot/SKILL.md`](skills/import-robot/SKILL.md))—it fetches the model, validates pose stability and a 60-iter PPO rise with `check_task`, scaffolds the manifest/worker with `scaffold_robot`, checks everything via `check_robot`, and queues a smoke test automatically.
 

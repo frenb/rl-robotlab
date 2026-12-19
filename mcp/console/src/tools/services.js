@@ -57,6 +57,10 @@ export function restartBlocks(services, jobs, map) {
       blocks[s] = `${s} holds every service's state; restart it by hand if you really mean to.`;
       continue;
     }
+    if (s === 'agent') {
+      blocks[s] = 'agent runs this chat; restarting it would cut the reply off. Restart it by hand with docker compose restart agent.';
+      continue;
+    }
     const robot = robotForService(s, map);
     const busy = robot && jobs.find((j) => robotOf(j) === robot && ACTIVE.includes(j.status));
     if (busy) blocks[s] = `job ${busy._id} (${robot}) is running on ${s}; restarting would kill it. Wait for it to finish or pause it.`;
@@ -146,7 +150,7 @@ export function register(server) {
     if (Object.keys(blocks).length) throw new Error(Object.values(blocks).join(' '));
 
     const since = new Date().toISOString();
-    await run('docker', [...compose, ...(recreate ? ['up', '-d', '--force-recreate'] : ['restart']), ...services], { timeoutMs: 300000 });
+    await run('docker', [...compose, ...(recreate ? ['up', '-d', '--no-deps', '--force-recreate'] : ['restart']), ...services], { timeoutMs: 300000 });
     await sleep(wait_s * 1000);
     const states = new Map((await serviceStates(compose)).map((s) => [s.service, s]));
     const results = [];

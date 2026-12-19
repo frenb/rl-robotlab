@@ -116,3 +116,16 @@ test('groups split by task and filters keep robot and status', () => {
   assert.ok(driveOnly.every((g) => g.task === 'drive' && g.status === 'runnable' && g.robots.indexOf('roboracer') !== -1));
   assert.ok(fs.existsSync(catalogFile));
 });
+
+test('a card shows its pinned cover, else its first still', () => {
+  const { coverFor } = require('../build/api/gym_collection');
+  const gym = { images: ['/a.png', '/b.png'] };
+  assert.deepEqual(coverFor(gym, null), { kind: 'image', url: '/a.png', gif_url: null, run_id: null, iteration: null, pinned: false });
+  assert.equal(coverFor(gym, { kind: 'image', url: '/b.png' }).url, '/b.png');
+  assert.equal(coverFor(gym, { kind: 'image', url: '/b.png' }).pinned, true);
+  // A pinned still the catalog no longer lists falls back to the first one.
+  assert.equal(coverFor(gym, { kind: 'image', url: '/gone.png' }).url, '/a.png');
+  const clip = coverFor({ images: [] }, { kind: 'clip', url: '/v.mp4', gif_url: '/v.gif', run_id: 'r1', iteration: 300 });
+  assert.deepEqual(clip, { kind: 'clip', url: '/v.mp4', gif_url: '/v.gif', run_id: 'r1', iteration: 300, pinned: true });
+  assert.equal(coverFor({ images: [] }, null), null);
+});

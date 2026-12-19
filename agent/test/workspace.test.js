@@ -113,6 +113,21 @@ test('extra MCP servers come from a Cursor-style mcp.json', () => {
   assert.deepEqual(loadMcpServers(path.join(dir, 'missing.json')), []);
 });
 
+test('a viaRunner server runs itself on Windows and through the runner relay elsewhere', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-'));
+  const file = path.join(dir, 'mcp.json');
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: {
+    blender: { command: 'C:\\uvx.exe', args: ['mcp-for-blender'], viaRunner: true, readOnlyTools: ['look'] },
+  } }));
+  const [onWindows] = loadMcpServers(file, 'win32');
+  assert.equal(onWindows.command, 'C:\\uvx.exe');
+  const [inContainer] = loadMcpServers(file, 'linux');
+  assert.equal(inContainer.command, process.execPath);
+  assert.deepEqual(inContainer.args, [path.join(REPO_DIR, 'scripts', 'runner', 'relay-stdio.mjs'), 'blender']);
+  assert.ok(inContainer.env.ROBORACER_DASHBOARD_URL);
+  assert.deepEqual(inContainer.readOnlyTools, ['look']);
+});
+
 test('the viewer gets whole text files only', () => {
   assert.match(fileForViewer('agent/package.json').text, /"name": "robot-lab-agent"/);
   assert.throws(() => fileForViewer('.env'), /can't be read/);

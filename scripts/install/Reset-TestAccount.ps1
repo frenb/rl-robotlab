@@ -84,6 +84,10 @@ if ($env:USERNAME -ne $Account) { throw "This removes the whole test install of 
 $repo     = Join-Path $InstallDir 'rl-robotlab'
 $stateDir = Join-Path $env:LOCALAPPDATA 'rl-robotlab-install'
 $doctorDir = Join-Path $env:LOCALAPPDATA 'rl-robotlab'
+# Installs from before the rename to rl-robotlab used these names.
+$legacyInstallDir = Join-Path $env:USERPROFILE 'rl-roboracer'
+$legacyStateDir = Join-Path $env:LOCALAPPDATA 'rl-roboracer-install'
+$legacyDoctorDir = Join-Path $env:LOCALAPPDATA 'rl-roboracer'
 $dockerExe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $env:Path += ";$(Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin')"
 
@@ -101,8 +105,8 @@ Write-Host "Resetting test account $Account (install folder $InstallDir)" -Foreg
 
 # 1. Results first, while they still exist.
 if (-not $NoSaveResults) {
-    $items = @(Get-ChildItem $stateDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.json', '.log', '.txt' }) +
-             @(Get-ChildItem (Join-Path $doctorDir 'doctor') -File -ErrorAction SilentlyContinue)
+    $items = @(Get-ChildItem $stateDir, $legacyStateDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.json', '.log', '.txt' }) +
+             @(Get-ChildItem (Join-Path $doctorDir 'doctor'), (Join-Path $legacyDoctorDir 'doctor') -File -ErrorAction SilentlyContinue)
     if ($items -and $PSCmdlet.ShouldProcess($SaveResultsTo, "copy $($items.Count) result files")) {
         New-Item -ItemType Directory -Force $SaveResultsTo | Out-Null
         $items | Copy-Item -Destination $SaveResultsTo -Force
@@ -114,7 +118,7 @@ if (-not $NoSaveResults) {
 $sup = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'RunClientWrapper|RunNClients|Start-ClientAtLogon|Start-Clients' })
 foreach ($p in $sup) { if ($PSCmdlet.ShouldProcess("supervisor pid $($p.ProcessId)", 'stop')) { Step "stopping supervisor pid $($p.ProcessId)"; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
-$unity = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, 'OrdinalIgnoreCase') -and $_.ProcessId -ne $PID })
+$unity = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath.StartsWith($InstallDir, 'OrdinalIgnoreCase') -or $_.ExecutablePath.StartsWith($legacyInstallDir, 'OrdinalIgnoreCase')) -and $_.ProcessId -ne $PID })
 foreach ($p in $unity) { if ($PSCmdlet.ShouldProcess("$($p.Name) pid $($p.ProcessId)", 'stop')) { Step "stopping $($p.Name) pid $($p.ProcessId)"; Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } }
 
 # 3. Docker, only when the engine is this account's.
@@ -137,7 +141,7 @@ if (Test-Path $dockerExe) {
         if ((Test-Path (Join-Path $repo 'docker-compose.yml')) -and $PSCmdlet.ShouldProcess('compose project', 'down --volumes')) {
             Step 'docker compose down --volumes'
             Push-Location $repo
-            $files = @('-f', 'docker-compose.yml'); if (Test-Path 'compose\scale.yml') { $files += @('-f', 'compose\scale.yml') }
+            $files = @('-f', 'docker-compose.yml') + @(Get-ChildItem 'compose\*.yml' -ErrorAction SilentlyContinue | ForEach-Object { '-f', "compose\$($_.Name)" })
             [void](Invoke-Quiet { docker compose @files down --volumes --remove-orphans })
             Pop-Location
         }
@@ -174,16 +178,23 @@ if ($ResetDocker) {
 
 # 4. Sign-in hooks.
 $startup = [Environment]::GetFolderPath('Startup')
-Get-ChildItem $startup -Filter 'rl-robotlab*.lnk' -ErrorAction SilentlyContinue | ForEach-Object { Remove-Path $_.FullName }
+Get-ChildItem $startup -Filter 'rl-robo*.lnk' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'rl-robotlab*' -or $_.Name -like 'rl-roboracer*' } | ForEach-Object { Remove-Path $_.FullName }
 $runOnce = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
-if ((Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).PSObject.Properties.Name -contains 'rl-robotlab-install') {
-    if ($PSCmdlet.ShouldProcess('RunOnce rl-robotlab-install', 'remove')) { Step 'removing the RunOnce resume entry'; Remove-ItemProperty $runOnce -Name 'rl-robotlab-install' }
+foreach ($name in 'rl-robotlab-install', 'rl-roboracer-install') {
+    if ((Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).PSObject.Properties.Name -contains $name) {
+        if ($PSCmdlet.ShouldProcess("RunOnce $name", 'remove')) { Step "removing the RunOnce resume entry $name"; Remove-ItemProperty $runOnce -Name $name }
+    }
 }
 
 # 5. Files.
 Remove-Path $InstallDir
+Remove-Path $legacyInstallDir
+Remove-Path (Join-Path $env:LOCALAPPDATA 'Programs\rl-robotlab')
 Remove-Path $stateDir
+Remove-Path $legacyStateDir
 Remove-Path $doctorDir
+Remove-Path $legacyDoctorDir
 
 $left = @($InstallDir, $stateDir, $doctorDir | Where-Object { Test-Path $_ })
 if ($left -and -not $WhatIfPreference) {

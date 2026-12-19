@@ -138,7 +138,8 @@ if ((Test-Path (Join-Path $repo 'docker-compose.yml')) -and (Get-Command docker 
     if ($up) {
         Push-Location $repo
         try {
-            $files = @('-f', 'docker-compose.yml'); if (Test-Path 'compose\scale.yml') { $files += @('-f', 'compose\scale.yml') }
+            # The overlays add the robot workers, the trainer images they build and their volumes.
+            $files = @('-f', 'docker-compose.yml') + @(Get-ChildItem 'compose\*.yml' -ErrorAction SilentlyContinue | ForEach-Object { '-f', "compose\$($_.Name)" })
             $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
             $cfgText = (docker compose @files config --format json 2>$null) -join "`n"
             $ErrorActionPreference = $old
@@ -188,6 +189,7 @@ if ((Get-ItemProperty $runOnce -ErrorAction SilentlyContinue).PSObject.Propertie
 # Only what Install.ps1 creates; anything else in the folder is someone's own.
 Remove-Path $repo
 Remove-Path (Join-Path $InstallDir 'UnityBinary')
+Remove-Path (Join-Path $env:LOCALAPPDATA 'Programs\rl-robotlab')
 if ($deleteData) { $dataDirs | ForEach-Object { Remove-Path $_ } }
 if ((Test-Path $InstallDir) -and -not @(Get-ChildItem $InstallDir -Force -ErrorAction SilentlyContinue) -and -not $WhatIfPreference) { Remove-Path $InstallDir }
 Remove-Path $stateDir

@@ -5,8 +5,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { defaultSkillsDir } from './skills';
 import { HttpError, route } from './http';
+import { clipsOf } from './hangar';
+
+const ObjectID = require('mongodb').ObjectID;
 
 const WORKER_BLURB = /^mjlab task /i;
+/** Card images picked by hand on the Gyms page, one per collection gym id. */
+export const COVERS = 'gym_covers';
+const MAX_COVER_RUNS = 20;
 
 export interface CatalogTask {
   id: string;
@@ -75,6 +81,37 @@ export interface CollectionGym {
   skill: string | null;
   terrain: string | null;
   images: string[];
+  /** What the card shows: the image or clip picked by hand, else the first still. */
+  cover?: GymCover | null;
+}
+
+/** A catalog still (kind image) or a training clip of a run on the gym (kind clip). */
+export interface GymCover {
+  kind: 'image' | 'clip';
+  url: string;
+  gif_url: string | null;
+  run_id: string | null;
+  iteration: number | null;
+  pinned: boolean;
+}
+
+/** The card's cover: a pin still offered by the gym wins, else its first still, else nothing. */
+export function coverFor(gym: CollectionGym, pin: any): GymCover | null {
+  if (pin && pin.kind === 'clip' && pin.url) {
+    return { kind: 'clip', url: pin.url, gif_url: pin.gif_url || null, run_id: pin.run_id || null, iteration: pin.iteration ?? null, pinned: true };
+  }
+  if (pin && pin.kind === 'image' && gym.images.indexOf(pin.url) !== -1) {
+    return { kind: 'image', url: pin.url, gif_url: null, run_id: null, iteration: null, pinned: true };
+  }
+  const first = gym.images[0];
+  return first ? { kind: 'image', url: first, gif_url: null, run_id: null, iteration: null, pinned: false } : null;
+}
+
+/** gym_id as jobs store it: the registered gym's id, as a string or an ObjectId. */
+function gymIdForms(id: string): any[] {
+  const forms: any[] = [id];
+  try { forms.push(new ObjectID(id)); } catch (e) { /* not an ObjectId */ }
+  return forms;
 }
 
 export interface CollectionGroup {
@@ -338,10 +375,63 @@ export function mountGymCollection(api: express.Router, db: () => any, skillsDir
       if (err && !res.headersSent) res.status(err.status || 404).json({ error: 'not found' });
     });
   });
-  api.get('/gym-collection', route(async (req) => {
+  const collection = async () => {
     const catalog = loadCatalog(catalogPath(dir()));
     const registered = await db().collection('gyms').find({ archived: { $ne: true } }).toArray();
-    const merged = mergeCollection(catalog, registered);
+    return { catalog, merged: mergeCollection(catalog, registered) };
+  };
+  const findGym = async (id: string) => {
+    const gym = (await collection()).merged.find((g) => g.id === id);
+    if (!gym) throw new HttpError(404, `no gym ${id} in the collection`);
+    return gym;
+  };
+  /** Clips recorded by training runs on the gym, newest run first. */
+  const gymClips = async (gym: CollectionGym) => {
+    if (!gym.gym_id) return [];
+    const runs = await db().collection('jobs')
+      .find({ gym_id: { $in: gymIdForms(gym.gym_id) }, job_type: 'TRAIN', 'videos.0': { $exists: true } }, { projection: { name: 1, videos: 1 } })
+      .sort({ _id: -1 }).limit(MAX_COVER_RUNS).toArray();
+    return runs.flatMap((j: any) => clipsOf(j).map((c) => ({ ...c, run_name: j.name || null })));
+  };
+
+  // Everything a gym's card can show: its stills, then clips of runs trained on it.
+  api.get('/gym-collection/:id/covers', route(async (req) => {
+    const gym = await findGym(String(req.params.id));
+    const [clips, pin] = await Promise.all([gymClips(gym), db().collection(COVERS).findOne({ gym: gym.id })]);
+    return { images: gym.images, clips, cover: coverFor(gym, pin) };
+  }));
+
+  // Pin the card's cover; body {image: url} or {run_id, iteration}.
+  api.put('/gym-collection/:id/cover', route(async (req) => {
+    const gym = await findGym(String(req.params.id));
+    const body = req.body || {};
+    let pin: any;
+    if (body.image) {
+      if (gym.images.indexOf(String(body.image)) === -1) throw new HttpError(400, `${gym.name} has no still ${body.image}`);
+      pin = { kind: 'image', url: String(body.image), gif_url: null, run_id: null, iteration: null };
+    } else if (body.run_id) {
+      const iteration = body.iteration === null || body.iteration === undefined ? null : Number(body.iteration);
+      const clip = (await gymClips(gym)).find((c) => c.run_id === String(body.run_id) && c.iteration === iteration);
+      if (!clip) throw new HttpError(404, `no clip of run ${body.run_id} at iteration ${iteration} on ${gym.name}`);
+      pin = { kind: 'clip', url: clip.url, gif_url: clip.gif_url, run_id: clip.run_id, iteration: clip.iteration };
+    } else {
+      throw new HttpError(400, 'image or run_id is required');
+    }
+    await db().collection(COVERS).updateOne({ gym: gym.id }, { $set: { gym: gym.id, ...pin, pinned_at: new Date() } }, { upsert: true });
+    return { cover: coverFor(gym, pin) };
+  }));
+
+  // Back to the automatic cover (the first still).
+  api.delete('/gym-collection/:id/cover', route(async (req) => {
+    const r = await db().collection(COVERS).deleteOne({ gym: String(req.params.id) });
+    return { ok: true, removed: r.deletedCount };
+  }));
+
+  api.get('/gym-collection', route(async (req) => {
+    const { catalog, merged: all } = await collection();
+    const pins: { [gym: string]: any } = {};
+    (await db().collection(COVERS).find({}).toArray()).forEach((p: any) => { pins[String(p.gym)] = p; });
+    const merged = all.map((g) => ({ ...g, cover: coverFor(g, pins[g.id]) }));
     const filtered = filterCollection(merged, {
       robot: req.query.robot ? String(req.query.robot) : undefined,
       task: req.query.task ? String(req.query.task) : undefined,

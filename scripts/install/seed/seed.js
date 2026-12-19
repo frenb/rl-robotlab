@@ -1,6 +1,5 @@
 // Inserts the starter gyms, reward designs and experiment designs from
-// seed.json (copied into the mongo container by Install.ps1, with
-// {{UNITY_BINARY_DIR}} already replaced). A document whose _id already
+// seed.json (copied into the mongo container by Install.ps1). A document whose _id already
 // exists only gains the top-level fields it is missing (e.g. a gym's
 // default designs added in a later release); fields it already has are
 // never overwritten, so re-running keeps user edits.

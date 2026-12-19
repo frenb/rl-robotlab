@@ -1,13 +1,16 @@
 // Gym collection: catalog descriptions grouped by task, with Train for a runnable gym.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { useState } from 'react';
+import { ChevronLeft, ChevronRight, ImageIcon, Pin, X } from 'lucide-react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
+import { toast } from '../components/feedback';
+import { ClipView } from '../components/home/Hangar';
 import { Modal } from '../components/Modal';
 import { RobotBadge } from '../components/RunBits';
 import { Badge, Button, Card, Empty, Input, Spinner } from '../components/ui';
-import { api, keys, type GymCollectionItem } from '../lib/api';
+import { api, keys, type GymCollectionItem, type HangarClip } from '../lib/api';
 import { robotName, useRobots, useSelectedRobot } from '../lib/robots';
-import { cn } from '../lib/utils';
+import { cn, formatNumber } from '../lib/utils';
 
 export interface GymsSearch { task?: string; status?: 'runnable' | 'listed'; q?: string; gym?: string }
 
@@ -180,20 +183,153 @@ function chip(active: boolean) {
   );
 }
 
+type CoverOption =
+  | { kind: 'image'; url: string }
+  | { kind: 'clip'; clip: HangarClip };
+
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+/**
+ * Browse what a gym's card can show (its stills, then clips of runs trained on it) with
+ * the arrows or the slider, and pin one; "Automatic" goes back to the first still.
+ */
+function CoverPicker({ gym, onClose }: { gym: GymCollectionItem; onClose: () => void }) {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: keys.gymCovers(gym.id), queryFn: () => api.gymCovers(gym.id) });
+  const options: CoverOption[] = [
+    ...(query.data?.images ?? []).map((url) => ({ kind: 'image' as const, url })),
+    ...(query.data?.clips ?? []).map((clip) => ({ kind: 'clip' as const, clip })),
+  ];
+  const [index, setIndex] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Open on what the card shows now.
+  useEffect(() => {
+    if (index !== null || !options.length) return;
+    const cover = gym.cover;
+    const at = !cover ? -1 : options.findIndex((o) => (o.kind === 'image'
+      ? cover.kind === 'image' && o.url === cover.url
+      : cover.kind === 'clip' && o.clip.run_id === cover.run_id && o.clip.iteration === cover.iteration));
+    setIndex(at >= 0 ? at : 0);
+  }, [options, index, gym.cover]);
+
+  const i = Math.min(index ?? 0, Math.max(options.length - 1, 0));
+  const option = options[i];
+  const step = (d: number) => setIndex(Math.min(options.length - 1, Math.max(0, i + d)));
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast('success', done);
+      onClose();
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      setBusy(false);
+      qc.invalidateQueries({ queryKey: ['gym-collection'] });
+    }
+  };
+  const overlayButton = 'absolute h-7 w-7 bg-black/50 text-white hover:bg-black/70';
+  const label = !option ? ''
+    : option.kind === 'image' ? `Still · ${imageLabel(option.url)}`
+      : `${option.clip.run_name ?? option.clip.run_id.slice(-8)} · iteration ${option.clip.iteration != null ? formatNumber(option.clip.iteration, 0) : '?'}`;
+
+  return (
+    <div className="absolute inset-0 z-10 flex flex-col bg-black" onClick={stop}
+      onKeyDown={(e) => { stop(e); if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); if (e.key === 'Escape') onClose(); }}>
+      <div className="relative min-h-0 flex-1">
+        {query.isLoading ? (
+          <div className="grid h-full place-items-center"><Spinner /></div>
+        ) : !option ? (
+          <div className="grid h-full place-items-center px-6 text-center text-xs text-white/70">
+            No stills or training clips yet. Runs on this gym record clips as they train.
+          </div>
+        ) : option.kind === 'image' ? (
+          <img src={option.url} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <video key={option.clip.url} src={option.clip.url} muted loop autoPlay playsInline className="h-full w-full object-cover" />
+        )}
+        <Button size="icon" variant="ghost" className={cn(overlayButton, 'right-1 top-1')} onClick={onClose} title="Close">
+          <X className="h-4 w-4" />
+        </Button>
+        {options.length > 1 && (
+          <>
+            <Button size="icon" variant="ghost" className={cn(overlayButton, 'left-1 top-1/2 -translate-y-1/2')}
+              onClick={() => step(-1)} disabled={i === 0} title="Previous">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="ghost" className={cn(overlayButton, 'right-1 top-1/2 -translate-y-1/2')}
+              onClick={() => step(1)} disabled={i === options.length - 1} title="Next">
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </>
+        )}
+      </div>
+      {(option || gym.cover?.pinned) && (
+        <div className="flex flex-col gap-1.5 border-t bg-card p-2 text-xs">
+          {options.length > 1 && (
+            <input type="range" min={0} max={options.length - 1} value={i} aria-label="Scroll through images and clips"
+              onChange={(e) => setIndex(Number(e.target.value))} className="w-full cursor-pointer accent-primary" />
+          )}
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-muted-foreground" title={label}>
+              {label}{option ? ` · ${i + 1}/${options.length}` : ''}
+            </span>
+            {gym.cover?.pinned && (
+              <Button size="sm" variant="ghost" disabled={busy} title="Go back to the gym's first still"
+                onClick={() => act(() => api.unpinGymCover(gym.id), `${gym.name}: card image back to automatic.`)}>
+                Automatic
+              </Button>
+            )}
+            {option && (
+              <Button size="sm" variant="primary" disabled={busy}
+                onClick={() => act(() => api.pinGymCover(gym.id, option.kind === 'image'
+                  ? { image: option.url }
+                  : { run_id: option.clip.run_id, iteration: option.clip.iteration }), `${gym.name}: card image pinned.`)}>
+                <Pin className="h-3 w-3" /> Use this
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GymCard({ gym, onOpen }: { gym: GymCollectionItem; onOpen: () => void }) {
   const trainRobot = gym.status === 'runnable' ? gym.robots[0] : undefined;
-  const preview = (gym.images ?? [])[0];
+  const cover = gym.cover;
+  const [picking, setPicking] = useState(false);
+  const pick = (e: SyntheticEvent) => { e.stopPropagation(); setPicking(true); };
   return (
     <Card
-      className="flex cursor-pointer flex-col gap-3 p-4 transition-colors hover:border-primary/40"
+      className="group flex cursor-pointer flex-col gap-3 p-4 transition-colors hover:border-primary/40"
       onClick={onOpen}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(); } }}
       role="button"
       tabIndex={0}
       aria-label={`Open ${gym.name}`}
     >
-      {preview && (
-        <img src={preview} alt="" className="h-36 w-full rounded-lg object-cover" />
+      {(cover || picking) && (
+        <div className={cn('relative w-full overflow-hidden rounded-lg bg-muted', picking ? 'aspect-video' : 'h-36')}>
+          {cover && (cover.kind === 'image'
+            ? <img src={cover.url} alt="" className="h-full w-full object-cover" />
+            : <ClipView clip={cover} />)}
+          {cover && !picking && (
+            <Button size="icon" variant="ghost" title="Choose the image this card shows" onClick={pick}
+              className="absolute left-2 top-2 h-7 w-7 bg-black/50 text-white opacity-70 hover:bg-black/70 group-hover:opacity-100">
+              <ImageIcon className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          {cover?.pinned && !picking && (
+            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] tabular-nums text-white"
+              title="Picked by hand">
+              <Pin className="h-2.5 w-2.5" />
+              {cover.iteration != null ? `iteration ${formatNumber(cover.iteration, 0)}` : 'pinned'}
+            </span>
+          )}
+          {picking && <CoverPicker gym={gym} onClose={() => setPicking(false)} />}
+        </div>
       )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -203,6 +339,12 @@ function GymCard({ gym, onOpen }: { gym: GymCollectionItem; onOpen: () => void }
               {gym.status === 'runnable' ? 'Ready' : 'Listed'}
             </Badge>
             {gym.robots.map((id) => <RobotBadge key={id} robot={id} />)}
+            {!cover && !picking && (
+              <button type="button" onClick={pick} title="Choose an image for this card"
+                className="grid h-6 w-6 cursor-pointer place-items-center rounded-md text-muted-foreground opacity-60 hover:bg-muted hover:text-foreground group-hover:opacity-100">
+                <ImageIcon className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
         {trainRobot && gym.gym_id ? (

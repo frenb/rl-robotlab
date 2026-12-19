@@ -3,6 +3,7 @@ import * as os from 'os';
 import { createServer } from './server';
 import { AddressInfo } from 'net';
 import { attachLive } from './api/live';
+import { attachRelay } from './api/relay';
 import { startCarLogRecorder } from './api/carlogs';
 import { scheduleCarRewardBackfill } from './api/backfill';
 
@@ -43,6 +44,7 @@ export class Dashboard {
       }
     });
     attachLive(this.server, app.locals.apiContext);
+    attachRelay(this.server, app.locals.apiContext);
     startCarLogRecorder(app.locals.apiContext);
     scheduleCarRewardBackfill(app.locals.apiContext);
   }

@@ -932,6 +932,11 @@ export const api = {
   robots: () => get<{ robots: Robot[] }>('/robots').then((r) => r.robots),
   gymCollection: (q: { robot?: string; task?: string; status?: string; q?: string } = {}) =>
     get<GymCollection>('/gym-collection', q),
+  gymCovers: (id: string) =>
+    get<{ images: string[]; clips: HangarClip[]; cover: GymCover | null }>(`/gym-collection/${encodeURIComponent(id)}/covers`),
+  pinGymCover: (id: string, choice: GymCoverChoice) =>
+    request<{ cover: GymCover }>('PUT', `/api/v1/gym-collection/${encodeURIComponent(id)}/cover`, undefined, choice),
+  unpinGymCover: (id: string) => request<{ ok: true }>('DELETE', `/api/v1/gym-collection/${encodeURIComponent(id)}/cover`),
   hangar: () => get<{ robots: HangarRobot[] }>('/hangar').then((r) => r.robots),
   hangarClips: (robot: string) =>
     get<{ clips: HangarClip[]; pinned: { run_id: string; iteration: number | null } | null }>(`/hangar/${encodeURIComponent(robot)}/clips`),
@@ -1167,7 +1172,15 @@ export interface GymCollectionItem {
   source: string | null; license: string | null; contributor: string | null;
   catalog_id: string | null; gym_id: string | null; task_id: string | null;
   skill: string | null; terrain: string | null; images: string[];
+  /** What the card shows: picked by hand (PUT /gym-collection/:id/cover), else the first still. */
+  cover: GymCover | null;
 }
+/** A catalog still (kind image) or a clip of a training run on the gym (kind clip). */
+export interface GymCover {
+  kind: 'image' | 'clip'; url: string; gif_url: string | null;
+  run_id: string | null; iteration: number | null; pinned: boolean;
+}
+export type GymCoverChoice = { image: string } | { run_id: string; iteration: number | null };
 export interface GymCollection {
   updated: string | null; notes: string; tasks: GymCollectionTask[];
   total: number; runnable: number; listed: number;
@@ -1225,6 +1238,7 @@ export const keys = {
   skill: (name: string) => ['lab', 'skill', name] as const,
   robots: ['robots'] as const,
   gymCollection: (q: object) => ['gym-collection', q] as const,
+  gymCovers: (id: string) => ['gym-collection', 'covers', id] as const,
   hangar: ['hangar'] as const,
   hangarClips: (robot: string) => ['hangar', 'clips', robot] as const,
   runs: (q: RunQuery) => ['runs', q] as const,

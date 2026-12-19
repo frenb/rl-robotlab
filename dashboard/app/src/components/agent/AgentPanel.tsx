@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
+  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleSlash, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
   Pencil, Plus, Search, Settings, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -116,11 +116,12 @@ function ToolResult({ name, text }: { name: string; text: string }) {
   return <pre className="overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{text}</pre>;
 }
 
-function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }>; onDecide: (allow: boolean) => void }) {
-  const pending = item.approval === 'pending' && !item.result;
+function ToolCard({ item, live, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }>; live: boolean; onDecide: (allow: boolean) => void }) {
+  const pending = live && item.approval === 'pending' && !item.result;
   const [open, setOpen] = useState(false);
   const expanded = open || pending;
-  const running = !item.result && !pending && item.approval !== 'declined';
+  const unanswered = !item.result && !pending && item.approval !== 'declined';
+  const running = unanswered && live;
   const summary = summarize(item.name, item.input);
   const input = (item.input ?? {}) as { path?: string; offset?: number };
   const edit = EDIT_TOOLS.has(item.name);
@@ -153,6 +154,8 @@ function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }
             <><X className="h-3 w-3" /> declined</>
           ) : running ? (
             <><Spinner className="h-3.5 w-3.5 border-primary/30 border-t-primary" /><span>running</span></>
+          ) : unanswered ? (
+            <><CircleSlash className="h-3 w-3" /> not run</>
           ) : item.result?.ok ? (
             <Check className="h-3 w-3 text-emerald-600" />
           ) : (
@@ -817,7 +820,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
             ) : it.kind === 'tool' ? (
               it.name === 'todo_write' ? null : (
                 <div key={it.id}>
-                  <ToolCard item={it} onDecide={(allow) => chat.decide(it.id, allow)} />
+                  <ToolCard item={it} live={chat.busy} onDecide={(allow) => chat.decide(it.id, allow)} />
                   <ForkHere canFork={canFork} onFork={startFork} />
                 </div>
               )

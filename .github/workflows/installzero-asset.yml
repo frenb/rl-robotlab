@@ -25,6 +25,8 @@ env:
 
 jobs:
   attach:
+    # lab-snapshot holds data (scripts/Publish-LabSnapshot.ps1), not something to install.
+    if: github.event.release.tag_name != 'lab-snapshot'
     runs-on: ubuntu-latest
     steps:
       - name: Download InstallZero and check it against SHA256SUMS

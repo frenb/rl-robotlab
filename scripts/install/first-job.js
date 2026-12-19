@@ -13,9 +13,11 @@
 
 const gymId = process.env.FIRST_JOB_GYM_ID || '6aafa685c2736b990584403f';
 const iterations = parseInt(process.env.FIRST_JOB_ITERATIONS || '2000', 10);
+// Car jobs carry no robot field; a MuJoCo install's first job is another robot's.
+const mine = {installer_first_job: true, robot: {$in: [null, 'roboracer']}};
 
-db.jobs.updateMany({installer_first_job: true, status: 'FAILED'}, {$set: {installer_first_job: false}});
-const existing = db.jobs.findOne({installer_first_job: true}, {status: 1});
+db.jobs.updateMany({...mine, status: 'FAILED'}, {$set: {installer_first_job: false}});
+const existing = db.jobs.findOne(mine, {status: 1});
 if (existing) {
   print('FIRST_JOB ' + existing._id.toString() + ' ' + existing.status);
 } else {

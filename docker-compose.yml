@@ -258,7 +258,51 @@ services:
       - type: volume
         source: tmpdata
         target: /tmp
+      # Linux packages for building the web app (dashboard/tools/ensure_app.js),
+      # kept apart from the host's Windows ones in dashboard/app/node_modules.
+      - type: volume
+        source: dashboard_app_modules
+        target: /dashboard/app/node_modules
     command: sh -c "cd /dashboard && npm start"
+
+  # ---- SMART-E chat bridge (agent/, port 8790) ------------------------
+  #
+  # The dashboard's chat panel and the console tools it calls. Reads its model
+  # keys from the repo .env, keeps chats in agent/.sessions and edits the
+  # checkout at /lab. The Docker socket drives the compose tools; the Windows
+  # tools (Unity, gym builds, Sentis, Blender) wait for the runner in
+  # docs/lab-runner-plan.md - scripts\Start-Agent.ps1 -OnHost runs the old
+  # host bridge for them. Published on the host's loopback only.
+  agent:
+    image: ${IMAGE_PREFIX:-}lab_agent:latest
+    build:
+      context: .
+      dockerfile: docker/agent/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${AGENT_PORT:-8790}:${AGENT_PORT:-8790}"
+    environment:
+      - GH_TOKEN=${GH_TOKEN:-}
+      # Chats are stored here (agent_sessions), next to the dashboard's data.
+      - MONGODB_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
+    volumes:
+      - type: bind
+        source: .
+        target: /lab
+      # Where the console tools look for clips and checkpoints (repo/../saved_models).
+      - type: bind
+        source: ../saved_models
+        target: /saved_models
+        read_only: true
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+    # The host's node_modules hold Windows binaries; hiding them lets Node
+    # fall through to the image's Linux ones at /node_modules.
+    tmpfs:
+      - /lab/agent/node_modules
+      - /lab/mcp/console/node_modules
 
   # ---- SMART-E agent -------------------------------------------------
   #
@@ -514,3 +558,6 @@ volumes:
   # The fly.ai connectome (~260 MB: weights.npz + brain.npz), downloaded once
   # by `flybrain download` and reused across fly-brain image rebuilds.
   flydata:
+
+  # The dashboard container's Linux node_modules for dashboard/app.
+  dashboard_app_modules:

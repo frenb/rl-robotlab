@@ -1,0 +1,10 @@
+{
+  "name": "lab-runner",
+  "private": true,
+  "type": "module",
+  "description": "Does the lab's Windows-only tasks for its containers; see docs/lab-runner-plan.md.",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "yazl": "^3.3.1"
+  }
+}

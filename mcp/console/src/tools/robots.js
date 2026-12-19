@@ -148,7 +148,7 @@ export function register(server) {
       if (running.length) throw new Error(`job ${running[0]._id} is running on this worker; restarting would kill it. Wait for it to finish.`);
     }
     const alreadyUp = !restart && (await run('docker', [...compose, 'ps', '--status', 'running', '-q', service], { timeoutMs: 30000 })).trim() !== '';
-    if (!alreadyUp) await run('docker', [...compose, 'up', '-d', ...(restart ? ['--force-recreate'] : []), service], { timeoutMs: 300000 });
+    if (!alreadyUp) await run('docker', [...compose, 'up', '-d', '--no-deps', ...(restart ? ['--force-recreate'] : []), service], { timeoutMs: 300000 });
     const started = Date.now();
     let worker = null;
     while (true) {

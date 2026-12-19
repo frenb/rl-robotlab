@@ -250,6 +250,52 @@
   .stage p, .stage li { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
   .stage ul { margin: 0; padding-left: 18px; }
   .stage li { margin: 4px 0; }
+  .tabs a, a.nav, .pill, .pin, .shop, .station, .lockup, .cart, .share, .signin, .shelf-chip, .station .chip, .pin .miss { cursor: pointer; }
+  .tabs a:not(.on):hover, a.nav:not(.on):hover { color: var(--text); }
+  .pill:not(.on):hover, .cart:hover, .shelf-chip:hover { border-color: rgba(240, 244, 244, .32); color: var(--text); }
+  input.search { font: inherit; font-size: 13px; color: var(--text); outline: none; }
+  input.search::placeholder { color: var(--muted); }
+  input.search:focus { border-color: rgba(240, 244, 244, .32); }
+  .pin.hide, .shop.hide { display: none; }
+  .pin-media .star {
+    position: absolute; left: 8px; top: 8px; width: 26px; height: 26px; padding: 0;
+    border: 0; border-radius: 99px; background: rgba(12, 14, 18, .72); color: var(--muted);
+    font-size: 14px; line-height: 26px; cursor: pointer; opacity: 0; transition: opacity .15s;
+  }
+  .pin:hover .star, .pin .star.on { opacity: 1; }
+  .pin .star.on { color: #f2b7d0; }
+  .pin:hover .pin-media, .shop:hover, .station:hover { border-color: rgba(240, 244, 244, .32); }
+  .empty { color: var(--muted); font-size: 13px; padding: 0 14px; }
+  .acts { display: flex; gap: 8px; margin-top: 6px; }
+  .mini {
+    background: transparent; color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .mini.go { background: var(--l1); color: #142834; border-color: transparent; font-weight: 650; }
+  .mini:disabled { opacity: .45; cursor: default; }
+  tr.flash td { background: rgba(157, 222, 181, .16); }
+  .toast {
+    position: fixed; left: 50%; bottom: 70px; transform: translate(-50%, 12px); opacity: 0;
+    background: rgba(20, 22, 28, .96); color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 14px; font-size: 13px; pointer-events: none;
+    transition: opacity .18s, transform .18s; z-index: 20;
+  }
+  .toast.on { opacity: 1; transform: translate(-50%, 0); }
+  .lightbox {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(6, 8, 10, .72); z-index: 10;
+  }
+  .lightbox.on { display: flex; }
+  .lb-card {
+    width: min(760px, 92vw); max-height: 86vh; display: grid; grid-template-columns: 1.3fr 1fr;
+    background: rgba(20, 22, 28, .98); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  }
+  .lb-card img { width: 100%; height: 100%; max-height: 86vh; object-fit: cover; display: block; }
+  .lb-side { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .lb-side h2 { margin: 0; font-size: 20px; }
+  .lb-side p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .lb-side .acts { flex-direction: column; margin-top: auto; }
+  .lb-close { align-self: flex-end; background: none; border: 0; color: var(--muted); font-size: 20px; cursor: pointer; padding: 0; }
 </style>
 </head>
 <body>
@@ -273,7 +319,7 @@
       </div>
     </nav>
     <div class="tools">
-      <div class="search">Search robots, mods, parts, or workshops</div>
+      <input class="search" type="search" placeholder="Search robots, mods, parts, or workshops">
       <div class="shelf-chip"><i></i>Fits your shelf · <b>1</b> ready to build</div>
     </div>
     <div class="pills">
@@ -466,7 +512,7 @@
       </div>
     </nav>
     <div class="tools">
-      <div class="search">Search workshops by maker or robot</div>
+      <input class="search" type="search" placeholder="Search workshops by maker or robot">
       <div class="shelf-chip"><i></i>Live workshops · <b>12</b></div>
     </div>
     <div class="shops">
@@ -866,6 +912,7 @@
         <span class="tag l2">Proposal</span>
         <b>Compare goal-count-speed vs goal-count</b>
         <span>SMART-E read your rewards and the W-course weakness map. It wants three seeds on your hours.</span>
+        <div class="acts"><button class="mini go" type="button" data-act="approve">Approve</button><button class="mini" type="button" data-act="reject">Reject</button></div>
       </article>
       <article class="proposal">
         <span class="tag l1">Your call</span>
@@ -982,6 +1029,24 @@
   <div class="dots" id="dots"></div>
   <div class="brand"><img src="../images/imakefriends-mark-flush-kami.png" alt="">i make friends</div>
 </div>
+<div class="lightbox" id="lightbox">
+  <div class="lb-card">
+    <img id="lb-img" alt="">
+    <div class="lb-side">
+      <button class="lb-close" type="button" id="lb-close" aria-label="Close">×</button>
+      <h2 id="lb-title"></h2>
+      <p id="lb-maker"></p>
+      <p id="lb-note"></p>
+      <div class="acts">
+        <button class="mini go" type="button" id="lb-drive">Drive the published policy</button>
+        <button class="mini" type="button" id="lb-star">☆ Star</button>
+        <button class="mini" type="button" id="lb-kit"></button>
+        <button class="mini" type="button" id="lb-workshop">Open workshop</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
 const slides = Array.from(document.querySelectorAll('.slide'));
 const dots = document.getElementById('dots');
@@ -1004,10 +1069,195 @@ function show(n) {
 document.getElementById('prev').addEventListener('click', () => show(i - 1));
 document.getElementById('next').addEventListener('click', () => show(i + 1));
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeLightbox(); return; }
+  if (e.target.matches('input, textarea')) return;
   if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(i + 1); }
   if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
 });
 show(i);
+
+const screenNames = ['explore', 'workshops', 'ada', 'board', 'lab', 'design', 'contest', 'smarte', 'system'];
+const screens = {};
+document.querySelectorAll('.slide.home').forEach((s, k) => { if (screenNames[k]) screens[screenNames[k]] = s; });
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), 2200);
+}
+function go(name, msg) {
+  if (!screens[name]) { toast(msg || 'Not mocked yet.'); return; }
+  show(slides.indexOf(screens[name]));
+  if (msg) toast(msg);
+}
+const label = (a) => a.childNodes[0].textContent.trim();
+const tabTargets = { Explore: 'explore', Workshop: 'workshops', Challenges: 'board', Shops: null };
+const labTargets = { Workshop: 'lab', Design: 'design', Lab: 'smarte', Runs: null, Models: null, Insights: null };
+const systemTargets = { Explore: 'explore', Workshop: 'workshops', Challenges: 'contest', System: 'system' };
+document.querySelectorAll('.tabs a, a.nav').forEach((a) => {
+  const inSystem = a.closest('.slide') === screens.system;
+  const map = a.classList.contains('nav') ? (inSystem ? systemTargets : labTargets) : tabTargets;
+  const name = label(a);
+  a.addEventListener('click', () => go(map[name], name + ' is not mocked yet.'));
+});
+document.querySelectorAll('.lockup').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); go('explore'); }));
+
+const starred = new Set();
+const cart = [];
+function renderCart() { document.querySelectorAll('.cart b').forEach((b) => { b.textContent = cart.length; }); }
+function addToCart(name, price) {
+  if (cart.some((c) => c.name === name)) { toast(name + ' kit is already in your cart.'); return; }
+  cart.push({ name, price });
+  renderCart();
+  toast('Added the ' + name + ' kit (' + price + ') to your cart.');
+}
+document.querySelectorAll('.cart').forEach((c) => c.addEventListener('click', () => {
+  if (!cart.length) { toast('Your cart is empty. Missing parts show a price on the card.'); return; }
+  const total = cart.reduce((t, c) => t + parseInt(c.price.replace(/\D/g, ''), 10), 0);
+  toast(cart.map((c) => c.name).join(', ') + ' · $' + total + ' · checkout is Level 2');
+}));
+
+const pins = Array.from(screens.explore.querySelectorAll('.pin'));
+pins.forEach((pin) => {
+  const name = pin.querySelector('b').textContent;
+  const tags = ['all'];
+  if (pin.querySelector('.pin-flag')) tags.push('sim');
+  if (pin.querySelector('.ready')) tags.push('ready');
+  tags.push(/JetRacer|W-course/.test(name) ? 'car' : 'walker');
+  pin.dataset.tags = tags.join(' ');
+  const star = document.createElement('button');
+  star.type = 'button';
+  star.className = 'star';
+  star.textContent = '★';
+  star.title = 'Star';
+  star.addEventListener('click', (e) => { e.stopPropagation(); toggleStar(name); });
+  pin.querySelector('.pin-media').appendChild(star);
+  pin.addEventListener('click', (e) => {
+    if (e.target.classList.contains('miss')) { e.stopPropagation(); addToCart(name, e.target.textContent); return; }
+    openLightbox(pin);
+  });
+});
+function toggleStar(name) {
+  const on = !starred.has(name);
+  on ? starred.add(name) : starred.delete(name);
+  pins.forEach((p) => { if (p.querySelector('b').textContent === name) p.querySelector('.star').classList.toggle('on', on); });
+  toast(on ? 'Starred ' + name + '.' : 'Removed the star from ' + name + '.');
+  filterPins();
+}
+const exploreSearch = screens.explore.querySelector('.search');
+const empty = document.createElement('p');
+empty.className = 'empty';
+empty.textContent = 'Nothing matches. Clear the search or pick another filter.';
+empty.hidden = true;
+screens.explore.querySelector('.pins').after(empty);
+let pill = 'all';
+const pillTags = { All: 'all', Saved: 'saved', 'Ready to build': 'ready', Cars: 'car', Walkers: 'walker', 'Has a sim': 'sim' };
+function filterPins() {
+  const q = exploreSearch.value.trim().toLowerCase();
+  let shown = 0;
+  pins.forEach((p) => {
+    const name = p.querySelector('b').textContent;
+    const matchPill = pill === 'saved' ? starred.has(name) : p.dataset.tags.split(' ').includes(pill);
+    const ok = matchPill && (!q || p.querySelector('.pin-cap').textContent.toLowerCase().includes(q));
+    p.classList.toggle('hide', !ok);
+    if (ok) shown++;
+  });
+  empty.hidden = shown > 0;
+}
+function setPill(name) {
+  pill = pillTags[name];
+  screens.explore.querySelectorAll('.pill').forEach((p) => p.classList.toggle('on', p.textContent === name));
+  filterPins();
+}
+screens.explore.querySelectorAll('.pill').forEach((p) => p.addEventListener('click', () => setPill(p.textContent)));
+screens.explore.querySelector('.shelf-chip').addEventListener('click', () => setPill('Ready to build'));
+exploreSearch.addEventListener('input', filterPins);
+
+const shops = Array.from(screens.workshops.querySelectorAll('.shop'));
+screens.workshops.querySelector('.search').addEventListener('input', (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  shops.forEach((s) => s.classList.toggle('hide', !!q && !s.textContent.toLowerCase().includes(q)));
+});
+shops.forEach((s) => s.addEventListener('click', () => {
+  const name = s.querySelector('b').textContent;
+  go('ada', name.startsWith('ada') ? '' : 'Only ada’s workshop is mocked, so it opens instead.');
+}));
+screens.workshops.querySelector('.shelf-chip').addEventListener('click', () => toast('12 workshops have a station playing right now.'));
+
+const lb = document.getElementById('lightbox');
+let lbName = '';
+function openLightbox(el) {
+  const img = el.querySelector('img');
+  lbName = el.querySelector('b').textContent;
+  const maker = el.querySelector('.maker, .meta span');
+  const price = el.querySelector('.miss');
+  document.getElementById('lb-img').src = img.src;
+  document.getElementById('lb-img').alt = img.alt;
+  document.getElementById('lb-title').textContent = lbName;
+  document.getElementById('lb-maker').textContent = maker ? 'by ' + maker.textContent : '';
+  document.getElementById('lb-note').textContent = price
+    ? 'You are missing parts for this build. The kit fills the gap.'
+    : 'Fits your shelf. Everything on the bill of materials is already marked owned.';
+  const kit = document.getElementById('lb-kit');
+  kit.textContent = price ? 'Add kit to cart · ' + price.textContent : 'Ready to build';
+  kit.disabled = !price;
+  kit.onclick = price ? () => addToCart(lbName, price.textContent) : null;
+  const ws = document.getElementById('lb-workshop');
+  ws.textContent = maker && maker.textContent === 'ada' ? 'Open ada’s workshop' : 'Open workshop';
+  ws.onclick = () => { closeLightbox(); go('ada', maker && maker.textContent === 'ada' ? '' : 'Only ada’s workshop is mocked.'); };
+  renderLbStar();
+  lb.classList.add('on');
+}
+function renderLbStar() { document.getElementById('lb-star').textContent = starred.has(lbName) ? '★ Starred' : '☆ Star'; }
+function closeLightbox() { lb.classList.remove('on'); }
+document.getElementById('lb-close').addEventListener('click', closeLightbox);
+lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
+document.getElementById('lb-star').addEventListener('click', () => { toggleStar(lbName); renderLbStar(); });
+document.getElementById('lb-drive').addEventListener('click', () => { closeLightbox(); drive(lbName); });
+function drive(name) {
+  go('board', 'You drove ' + name + '. Guest score posted: 21.6 s.');
+  const row = Array.from(screens.board.querySelectorAll('tbody tr')).find((r) => r.textContent.includes('guest'));
+  if (row) { row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 4000); }
+}
+screens.ada.querySelectorAll('.station').forEach((s) => s.addEventListener('click', () => openLightbox(s)));
+screens.ada.querySelectorAll('.job').forEach((j) => {
+  const title = j.querySelector('b').textContent;
+  if (title === 'Drive') { j.style.cursor = 'pointer'; j.addEventListener('click', () => drive('Tron1')); }
+  if (title.startsWith('Transfer')) { j.style.cursor = 'pointer'; j.addEventListener('click', signIn); }
+});
+
+function signIn() { go('lab', 'Signed in with GitHub · two-factor checked. This is your lab.'); }
+document.querySelectorAll('.signin').forEach((b) => b.addEventListener('click', signIn));
+document.querySelectorAll('.share').forEach((b) => b.addEventListener('click', () => {
+  if (b.textContent.includes('Enter')) { b.disabled = true; b.textContent = 'Entered'; toast('jetracer · station 1 is in the gallery.'); return; }
+  if (navigator.clipboard) navigator.clipboard.writeText(location.href).catch(() => {});
+  toast('Link copied. Send it to a friend.');
+}));
+
+const pubChip = screens.lab.querySelector('.station .chip');
+pubChip.addEventListener('click', (e) => {
+  e.preventDefault();
+  const pub = pubChip.textContent === 'Published';
+  pubChip.textContent = pub ? 'Draft' : 'Published';
+  pubChip.classList.toggle('draft', pub);
+  toast(pub ? 'Unpublished. Station 1 is empty on the bazaar. Your copy stays here.' : 'Published. Station 1 is live on the bazaar.');
+});
+screens.lab.querySelector('.station').addEventListener('click', (e) => { e.preventDefault(); });
+
+let hours = 42.5;
+screens.smarte.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+  const acts = b.parentElement;
+  acts.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+  if (b.dataset.act === 'approve') {
+    hours -= 6;
+    document.querySelectorAll('.hours').forEach((h) => { h.textContent = hours.toFixed(1) + ' h'; });
+    toast('Branch opened. Three seeds queued, 6 h reserved from your hours.');
+  } else {
+    toast('Rejected. SMART-E will not run it.');
+  }
+}));
 </script>
 </body>
 </html>

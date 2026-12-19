@@ -1,0 +1,5 @@
+*
+!agent/package-lock.json
+!dashboard/app/package-lock.json
+!mcp/console/package.json
+!mcp/console/package-lock.json

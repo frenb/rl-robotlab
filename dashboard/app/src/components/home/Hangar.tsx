@@ -15,7 +15,7 @@ export function formatScore(metric: HangarRobot['metric'], v: number): string {
 }
 
 /** A looping clip: the GIF when there is one (light enough for a grid), else the muted video. */
-function ClipView({ clip, className }: { clip: HangarClip; className?: string }) {
+export function ClipView({ clip, className }: { clip: Pick<HangarClip, 'url' | 'gif_url'>; className?: string }) {
   return clip.gif_url ? (
     <img src={clip.gif_url} alt="" loading="lazy" className={cn('h-full w-full object-cover', className)} />
   ) : (
