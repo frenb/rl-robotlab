@@ -21,7 +21,7 @@ permissions:
   contents: write
 
 env:
-  INSTALLZERO_VERSION: v0.1.9
+  INSTALLZERO_VERSION: v0.1.10
 
 jobs:
   attach:
