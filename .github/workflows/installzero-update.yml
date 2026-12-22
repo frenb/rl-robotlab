@@ -1,0 +1,57 @@
+# Opens a pull request when InstallZero has a newer release than install.ps1
+# downloads. Merging it updates the one-liner and, through
+# installzero-asset.yml, the latest release's installzero.exe.
+name: InstallZero update
+
+on:
+  schedule:
+    - cron: '17 15 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compare with InstallZero's latest release
+        id: check
+        run: |
+          current=$(sed -n "s/.*INSTALLZERO_VERSION } else { '\(v[0-9][0-9.]*\)' }.*/\1/p" install.ps1)
+          latest=$(gh release view -R InstallZero/installzero --json tagName -q .tagName)
+          echo "install.ps1: $current, latest: $latest"
+          [ -n "$current" ] || { echo "no InstallZero version in install.ps1"; exit 1; }
+          if [ "$current" = "$latest" ]; then exit 0; fi
+          if [ "$(printf '%s\n%s\n' "${current#v}" "${latest#v}" | sort -V | tail -n1)" != "${latest#v}" ]; then
+            echo "install.ps1 is ahead of the latest release"; exit 0
+          fi
+          # The release exists before its binaries are uploaded.
+          if ! gh release view "$latest" -R InstallZero/installzero --json assets -q '.assets[].name' | grep -qx SHA256SUMS; then
+            echo "$latest has no SHA256SUMS yet"; exit 0
+          fi
+          if git ls-remote --exit-code --heads origin "installzero-$latest" >/dev/null; then
+            echo "a pull request for $latest is already open"; exit 0
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Open a pull request
+        if: steps.check.outputs.latest
+        env:
+          CURRENT: ${{ steps.check.outputs.current }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          branch="installzero-$LATEST"
+          sed -i "s/INSTALLZERO_VERSION } else { '$CURRENT' }/INSTALLZERO_VERSION } else { '$LATEST' }/" install.ps1
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git commit -am "install.ps1: installzero $LATEST"
+          git push origin "$branch"
+          gh pr create --head "$branch" --title "InstallZero $LATEST" --body "InstallZero [$LATEST](https://github.com/InstallZero/installzero/releases/tag/$LATEST) is out; install.ps1 downloads $CURRENT. Merging this makes the one-liner download $LATEST and replaces the latest release's installzero.exe with it (installzero-asset.yml)."
