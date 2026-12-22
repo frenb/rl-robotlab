@@ -22,7 +22,7 @@
 
     $project = 'frenb/rl-robotlab'
     if ($env:RL_INSTALL_BRANCH) { $project += "@$env:RL_INSTALL_BRANCH" }
-    $version = if ($env:INSTALLZERO_VERSION) { $env:INSTALLZERO_VERSION } else { 'v0.1.9' }
+    $version = if ($env:INSTALLZERO_VERSION) { $env:INSTALLZERO_VERSION } else { 'v0.1.11' }
 
     $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'amd64' }
     $asset = "installzero-windows-$arch.exe"
