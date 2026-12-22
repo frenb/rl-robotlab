@@ -55,6 +55,14 @@ const EXCLUDE = [
   'runners', 'runner_tasks', 'services', 'workers', 'queue_control', 'live_views',
 ];
 
+// The installer's first job proves a new install trains end to end; one
+// restored from this snapshot would make the installer skip it. Left out with
+// the documents that point at it (job_id) and its files under /saved_models.
+const INSTALL_CHECK_JOBS = {
+  $or: [{ installer_first_job: true }, { installer_image: { $exists: true } },
+    { name: { $regex: '^(installer first job$|install check\\b)', $options: 'i' } }],
+};
+
 // Work still under way on the publishing machine would be picked up by the
 // installing machine's workers and engines, so it arrives cancelled.
 const UNFINISHED = {
@@ -201,10 +209,15 @@ async function exportDb(out) {
     const localPaths = [];
     const ship = new Map();
     let cancelled = 0;
+    const skipJobs = new Set((await db.collection('jobs').find(INSTALL_CHECK_JOBS, { projection: { _id: 1 } }).toArray())
+      .map((j) => String(j._id)));
+    let skipped = 0;
     for (const coll of INCLUDE) {
       if (names.indexOf(coll) === -1) continue;
       counts[coll] = 0;
       for await (const raw of db.collection(coll).find({}).sort({ _id: 1 })) {
+        const jobId = coll === 'jobs' ? String(raw._id) : raw.job_id != null ? String(raw.job_id) : null;
+        if (jobId && skipJobs.has(jobId)) { skipped++; continue; }
         const settled = sanitize(coll, raw);
         if (settled !== raw) cancelled++;
         const doc = portable(coll, settled, ship);
@@ -223,9 +236,10 @@ async function exportDb(out) {
     const bytes = fs.statSync(path.join(out, name)).size;
     const docs = Object.values(counts).reduce((a, b) => a + b, 0);
     log(`  database: ${docs} documents from ${Object.keys(counts).length} collections, ${(bytes / 1e6).toFixed(1)} MB (${cancelled} unfinished marked cancelled)`);
+    log(`  installer first jobs left out: ${skipJobs.size} (${skipped} documents)${skipJobs.size ? ': ' + Array.from(skipJobs).join(', ') : ''}`);
     log(`  gym builds: ${ship.size} used by active gyms, referenced as ${GYMS_ROOT}\\<folder>`);
     const gyms = Array.from(ship.entries()).sort().map(([folder, g]) => ({ folder, ...g }));
-    return { asset: { name, kind: 'db', bytes, sha256: await sha256File(path.join(out, name)), documents: docs }, counts, secrets, localPaths, gyms };
+    return { asset: { name, kind: 'db', bytes, sha256: await sha256File(path.join(out, name)), documents: docs }, counts, secrets, localPaths, gyms, skipJobs };
   } finally {
     await client.close();
   }
@@ -305,7 +319,12 @@ async function cmdExport(a) {
   }
 
   log('Planning media from /saved_models ...');
-  const chunks = planMedia(walkMedia());
+  // Run folders are <time>_job_<id>_<attempt>; job logs are named <id>.*.
+  const ofSkippedJob = (rel) => Array.from(db.skipJobs).some((id) => rel.includes(`job_${id}_`) || path.basename(rel).startsWith(`${id}.`));
+  const files = walkMedia();
+  const kept = files.filter((f) => !ofSkippedJob(f.rel));
+  if (kept.length !== files.length) log(`  left out ${files.length - kept.length} file(s) of installer first jobs`);
+  const chunks = planMedia(kept);
   const assets = [db.asset];
   const upload = [db.asset.name];
   let built = 0;

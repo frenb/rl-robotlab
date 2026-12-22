@@ -1865,11 +1865,29 @@ function Invoke-AutostartPhase {
 # ---------------------------------------------------------------------------
 
 $FirstJobRobot = if ($Unity) { 'roboracer' } else { $Robots[0].Id }
+$FirstJobService = if ($Unity) { 'sim-controller' } else { $Robots[0].Service }
+
+# Image id of the running trainer container that runs the first job. The job
+# is stamped with it, so a first job restored from another install's data (or
+# run before the trainer image was rebuilt) does not count for this one.
+function Get-FirstJobImage {
+    $r = Invoke-Compose ($RobotCompose + @('ps', '-q', $FirstJobService)) -Quiet
+    $cid = @($r.Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{12,}$' }) | Select-Object -First 1
+    if (-not $cid) { return '' }
+    $i = Invoke-Native 'docker' @('inspect', $cid) -Quiet
+    if ($i.Code -ne 0) { return '' }
+    try { "$((($i.Out | ConvertFrom-Json) | Select-Object -First 1).Image)" } catch { '' }
+}
+
 # Car jobs inserted by mongosh carry no robot field.
-$FirstJobFilter = if ($Unity) { "{installer_first_job: true, robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, robot: '$FirstJobRobot'}" }
+function Get-FirstJobFilter {
+    $image = Get-FirstJobImage
+    if ($Unity) { "{installer_first_job: true, installer_image: '$image', robot: {`$in: [null, 'roboracer']}}" }
+    else { "{installer_first_job: true, installer_image: '$image', robot: '$FirstJobRobot'}" }
+}
 
 function Get-FirstJobId {
-    $r = Invoke-Mongo "const j = db.jobs.findOne($FirstJobFilter, {_id: 1}); print(j ? j._id.toString() : '')"
+    $r = Invoke-Mongo "const j = db.jobs.findOne($(Get-FirstJobFilter), {_id: 1}); print(j ? j._id.toString() : '')"
     if ($r.Code -ne 0) { return $null }
     $id = ($r.Out -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Last 1)
     if ($id -match '^[0-9a-f]{24}$') { $id } else { $null }
@@ -1885,7 +1903,7 @@ function Get-MetricTagCount {
 }
 
 function Get-FirstJobStatus {
-    $r = Invoke-Mongo "const j = db.jobs.findOne($FirstJobFilter, {status: 1}); print(j ? j.status : 'NONE')"
+    $r = Invoke-Mongo "const j = db.jobs.findOne($(Get-FirstJobFilter), {status: 1}); print(j ? j.status : 'NONE')"
     if ($r.Code -ne 0) { return 'ERROR' }
     ($r.Out -split "`n" | Where-Object { $_ } | Select-Object -Last 1).Trim()
 }
@@ -1923,7 +1941,7 @@ function Add-MujocoFirstJob {
         Stop-Phase "the dashboard refused the first job: $(if ($_.ErrorDetails) { $_.ErrorDetails.Message } else { $_.Exception.Message })"
     }
     $id = $resp.run.id
-    $r = Invoke-Mongo "db.jobs.updateOne({_id: ObjectId('$id')}, {`$set: {installer_first_job: true}})"
+    $r = Invoke-Mongo "db.jobs.updateOne({_id: ObjectId('$id')}, {`$set: {installer_first_job: true, installer_image: '$(Get-FirstJobImage)'}})"
     if ($r.Code -ne 0) { Stop-Phase "could not mark job $id as the installer's first job: $($r.Out)" }
     Write-Info "Queued job $id ($FirstJobRobot, $task, $FirstJobIterations iterations)"
 }
@@ -1936,7 +1954,7 @@ function Invoke-FirstJobPhase {
         if ($s -in 'IN_PROGRESS', 'DONE') { return "installer's first job already exists (status $s)" }
     } -Install {
         if ((Get-FirstJobStatus) -eq 'FAILED') {
-            $failed = $FirstJobFilter -replace '^\{', "{status: 'FAILED', "
+            $failed = (Get-FirstJobFilter) -replace '^\{', "{status: 'FAILED', "
             [void](Invoke-Mongo "db.jobs.updateMany($failed, {`$set: {installer_first_job: false}})")
             Write-Info 'the previous first job failed; queueing a new one'
         }
@@ -1968,7 +1986,7 @@ function Invoke-FirstJobPhase {
                   "demo_job_id: '', pass_through_actions: false, nn_size_x: '', nn_size_y: '', seed: 0, " +
                   "skip_first_eval: true, bc_pretrain_steps: 0, " +
                   "gym_id: g._id ? g._id.toString() : '', gym_name: g.name || '', gym_file_path: g.file_path || '', " +
-                  "percent_complete: 0, installer_first_job: true}; " +
+                  "percent_complete: 0, installer_first_job: true, installer_image: '$(Get-FirstJobImage)'}; " +
                   "if (g.default_course_type) job.course_type = g.default_course_type; " +
                   "if (rd) { job.reward_design_id = rd._id.toString(); job.reward_design_name = rd.name; } " +
                   "if (ed) { job.experiment_design_id = ed._id.toString(); job.experiment_design_name = ed.name; } " +

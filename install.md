@@ -852,7 +852,11 @@ after the install; watch it on the dashboard. Skip with `--skip firstjob`.
 
 ```detect powershell
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-$filter = if ($env:RL_UNITY -eq '1') { "{installer_first_job: true, robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, robot: 'jetracer_mujoco'}" }
+# Only a first job run by this install's trainer image counts, not one restored with copied data.
+$svc, $files = if ($env:RL_UNITY -eq '1') { 'sim-controller', @('-f', 'docker-compose.yml') } else { 'jetracer-mujoco-trainer', @('-f', 'docker-compose.yml', '-f', 'compose/jetracer_mujoco.yml') }
+$cid = docker compose @files ps -q $svc 2>$null | Select-Object -First 1
+$image = if ($cid) { "$((docker inspect $cid 2>$null | Out-String | ConvertFrom-Json)[0].Image)" } else { '' }
+$filter = if ($env:RL_UNITY -eq '1') { "{installer_first_job: true, installer_image: '$image', robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, installer_image: '$image', robot: 'jetracer_mujoco'}" }
 $pw = (Get-Content '{{INSTALL_DIR}}\.env' | Where-Object { $_ -match '^\s*MONGO_ROOT_PASSWORD\s*=' } | Select-Object -Last 1)
 $pw = if ($pw) { ($pw -split '=', 2)[1].Trim() } else { 'example' }
 $status = docker compose exec -T mongo mongosh --quiet -u root -p $pw --authenticationDatabase admin robotaxi --eval "const j = db.jobs.findOne($filter, {status: 1}); print(j ? j.status : 'NONE')" 2>$null | Select-Object -Last 1
@@ -862,8 +866,12 @@ if ("$status".Trim() -notin 'IN_PROGRESS', 'DONE') { exit 1 }
 ```install powershell phase=trainer timeout=50m
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 $unity = $env:RL_UNITY -eq '1'
+# Stamped on the job: only a first job run by this install's trainer image counts.
+$svc, $files = if ($unity) { 'sim-controller', @('-f', 'docker-compose.yml') } else { 'jetracer-mujoco-trainer', @('-f', 'docker-compose.yml', '-f', 'compose/jetracer_mujoco.yml') }
+$cid = docker compose @files ps -q $svc 2>$null | Select-Object -First 1
+$image = if ($cid) { "$((docker inspect $cid 2>$null | Out-String | ConvertFrom-Json)[0].Image)" } else { '' }
 # Car jobs inserted by mongosh carry no robot field.
-$filter = if ($unity) { "{installer_first_job: true, robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, robot: 'jetracer_mujoco'}" }
+$filter = if ($unity) { "{installer_first_job: true, installer_image: '$image', robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, installer_image: '$image', robot: 'jetracer_mujoco'}" }
 $pw = (Get-Content '{{INSTALL_DIR}}\.env' | Where-Object { $_ -match '^\s*MONGO_ROOT_PASSWORD\s*=' } | Select-Object -Last 1)
 $pw = if ($pw) { ($pw -split '=', 2)[1].Trim() } else { 'example' }
 function Invoke-Mongo([string]$Js) {
@@ -887,12 +895,12 @@ function Stop-Trainer([string]$Message) {
 if ($unity) {
     docker compose cp '{{INSTALL_DIR}}\scripts\install\first-job.js' mongo:/tmp/rl-first-job.js
     if ($LASTEXITCODE -ne 0) { exit 1 }
-    $out = docker compose exec -T mongo mongosh --quiet -u root -p $pw --authenticationDatabase admin robotaxi --file /tmp/rl-first-job.js 2>&1 | Out-String
+    $out = docker compose exec -T -e "FIRST_JOB_IMAGE=$image" mongo mongosh --quiet -u root -p $pw --authenticationDatabase admin robotaxi --file /tmp/rl-first-job.js 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or $out -notmatch '(?m)^FIRST_JOB ') { Write-Output $out; exit 1 }
     Write-Output ($out -split "`n" | Where-Object { $_ -match '^(designs|FIRST_JOB) ' })
 } else {
     if ((Get-Job).Status -eq 'FAILED') {
-        [void](Invoke-Mongo "db.jobs.updateMany({status: 'FAILED', installer_first_job: true, robot: 'jetracer_mujoco'}, {`$set: {installer_first_job: false}})")
+        [void](Invoke-Mongo "db.jobs.updateMany({status: 'FAILED', installer_first_job: true, installer_image: '$image', robot: 'jetracer_mujoco'}, {`$set: {installer_first_job: false}})")
         Write-Output 'the previous first job failed; queueing a new one'
     }
     if ((Get-Job).Status -eq 'NONE') {
@@ -906,7 +914,7 @@ if ($unity) {
             exit 1
         }
         $id = $resp.run.id
-        [void](Invoke-Mongo "db.jobs.updateOne({_id: ObjectId('$id')}, {`$set: {installer_first_job: true}})")
+        [void](Invoke-Mongo "db.jobs.updateOne({_id: ObjectId('$id')}, {`$set: {installer_first_job: true, installer_image: '$image'}})")
         if ((Get-Job).Id -ne $id) { Write-Output "could not mark job $id as the installer's first job"; exit 1 }
         Write-Output "FIRST_JOB $id NOT_STARTED (jetracer_mujoco, $task, 100 iterations)"
     }
@@ -945,7 +953,10 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [En
 $pw = (Get-Content '{{INSTALL_DIR}}\.env' | Where-Object { $_ -match '^\s*MONGO_ROOT_PASSWORD\s*=' } | Select-Object -Last 1)
 $pw = if ($pw) { ($pw -split '=', 2)[1].Trim() } else { 'example' }
 $unity = $env:RL_UNITY -eq '1'
-$filter = if ($unity) { "{installer_first_job: true, robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, robot: 'jetracer_mujoco'}" }
+$svc, $files = if ($unity) { 'sim-controller', @('-f', 'docker-compose.yml') } else { 'jetracer-mujoco-trainer', @('-f', 'docker-compose.yml', '-f', 'compose/jetracer_mujoco.yml') }
+$cid = docker compose @files ps -q $svc 2>$null | Select-Object -First 1
+$image = if ($cid) { "$((docker inspect $cid 2>$null | Out-String | ConvertFrom-Json)[0].Image)" } else { '' }
+$filter = if ($unity) { "{installer_first_job: true, installer_image: '$image', robot: {`$in: [null, 'roboracer']}}" } else { "{installer_first_job: true, installer_image: '$image', robot: 'jetracer_mujoco'}" }
 $job = "$(docker compose exec -T mongo mongosh --quiet -u root -p $pw --authenticationDatabase admin robotaxi --eval "const j = db.jobs.findOne($filter, {status: 1}); print(j ? j._id.toString() + ' ' + j.status : 'NONE')" 2>$null | Select-Object -Last 1)".Trim()
 $id, $status = $job -split ' ', 2
 if ($status -notin 'IN_PROGRESS', 'DONE') { Write-Output "first job status: $job"; exit 1 }
