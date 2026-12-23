@@ -47,9 +47,10 @@ ONNX exporter all pick up a new robot with no core edits. So:
   manifest field cannot express what you need, say so rather than branching on
   robot id.
 
-`skills/` holds ten benchmarked skills — `import-robot`, `author-task`,
-`design-reward`, `develop-curriculum`, `create-metric`, `change-ui`,
-`create-skill`, `improve-skill`, `analytic-gates`, `deploy-sentis-gym`. They
+`skills/` holds eleven benchmarked skills — `import-robot`, `import-gym`,
+`author-task`, `design-reward`, `develop-curriculum`, `create-metric`,
+`change-ui`, `create-skill`, `improve-skill`, `analytic-gates`,
+`deploy-sentis-gym`. They
 encode how the maintainer wants each kind of change made. Read the relevant
 `SKILL.md` before that kind of work. Note these live at `skills/`, not
 `.claude/skills/`, so Claude Code does not auto-load them.
@@ -101,9 +102,7 @@ leaves its job `IN_PROGRESS` and resumes it from the last checkpoint on restart.
 
 Irreplaceable data from the parked stack (Mongo contents, demo TFRecords, the
 last Unity gym build) is at `G:\My Drive\Archive\rl-roboracer-2026-11-22\`
-with a `RESTORE.md` manifest. A fresh clone also needs `dashboard/app` built
-(`npm ci && npm run build`); `dist` is git-ignored and `/app` returns 503
-without it.
+with a `RESTORE.md` manifest.
 
 For the full car stack, once its images exist, the lifecycle is PowerShell,
 not raw compose:
@@ -132,7 +131,7 @@ running `scripts/ci/run_madscientist_tests.py` plus a fixed pytest list against
 a real Mongo service, and three Node 22 jobs (`dashboard` → `npm test`,
 `dashboard/app` → `npm run build`, `mcp/console` → `npm test`).
 
-There are 54 `test_*.py` files under `rl_agent/` but **CI runs only 16 of
+There are 58 `test_*.py` files under `rl_agent/` but **CI runs only 16 of
 them**. If you change something covered by one of those 16, it must pass. The
 pytest list in `ci.yml` is the authoritative set — read it there rather than
 assuming.
