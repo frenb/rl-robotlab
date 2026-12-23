@@ -65,16 +65,48 @@ Docker Desktop also lives off the standard path:
 `C:\Users\micha\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`.
 A PATH miss shows up as `docker-credential-desktop not found` on pull.
 
-## The stack is currently down
+## The mjlab stack runs; the car stack is still parked
 
-It was deliberately parked on 2026-11-22 and **all of its images were deleted**.
-`docker compose up -d` is not enough — reactivation needs a full build first,
-roughly 90 minutes, and the Python 3.8 / TF 2.7 pins have broken once before.
-Irreplaceable data (Mongo contents, demo TFRecords, the last Unity gym build)
-is parked at `G:\My Drive\Archive\rl-roboracer-2026-11-22\` with a `RESTORE.md`
-manifest. Check with the user before rebuilding anything.
+The whole stack was parked on 2026-11-22 with **all of its images deleted**.
+The mjlab half was brought back on 2026-12-18; the Unity car half was not.
 
-When it is running, the lifecycle is PowerShell, not raw compose:
+- **Running:** `mongo`, `dashboard`, `curriculum-runner`, `experiment-engine`,
+  and the `go1-trainer` and `jetracer-mujoco-trainer` workers. All have restart
+  policies, so they return with Docker Desktop until `docker compose down`.
+  Check `docker ps` rather than trusting this list.
+- **Built:** `beni_trainer:latest` (14.4 GB, ~10 minutes). It serves every
+  mjlab robot except `microduck`, which needs `duck_trainer`.
+- **Not built:** the car images — `sim_controller` (Python 3.8 / TF 2.7),
+  `ros-server`, `fly_brain`. Roughly 90 minutes, and those pins have broken
+  once before. Check with the user before building them.
+
+**Always name services on `docker compose up`.** A bare `up -d` builds the car
+images. A robot worker is its overlay plus its service; create
+`..\saved_models\<id>` first, since the overlay bind-mounts it:
+
+```powershell
+docker compose -f docker-compose.yml -f compose/scale.yml -f compose/go1.yml up -d go1-trainer
+```
+
+"Works" is defined by the MCP console's `check_robot` and `start_robot_smoke`
+(30 iterations, 512 envs). Both `go1` and `jetracer_mujoco` pass 14 of 14 here.
+With no host Node, run `node src/index.js --http` from `mcp/console` in a
+`node:22` container on the `rl-robotlab_default` network, with
+`ROBORACER_DASHBOARD_URL=http://dashboard` and `..\saved_models` mounted at
+`/saved_models` — without that mount the clip check reports 0 on disk.
+
+The GPU is shared with other desktop use. Check `nvidia-smi` before starting a
+GPU job; clip rendering slows several-fold under contention. A stopped worker
+leaves its job `IN_PROGRESS` and resumes it from the last checkpoint on restart.
+
+Irreplaceable data from the parked stack (Mongo contents, demo TFRecords, the
+last Unity gym build) is at `G:\My Drive\Archive\rl-roboracer-2026-11-22\`
+with a `RESTORE.md` manifest. A fresh clone also needs `dashboard/app` built
+(`npm ci && npm run build`); `dist` is git-ignored and `/app` returns 503
+without it.
+
+For the full car stack, once its images exist, the lifecycle is PowerShell,
+not raw compose:
 
 ```powershell
 .\scripts\Start-Stack.ps1      # compose up + scale overlay + 4 supervised Unity clients
@@ -105,8 +137,16 @@ them**. If you change something covered by one of those 16, it must pass. The
 pytest list in `ci.yml` is the authoritative set — read it there rather than
 assuming.
 
-Both Python and Node tests need a toolchain this host does not have, so expect
-to verify via CI on a pull request rather than locally.
+Neither toolchain is on the host, but all four jobs run locally in containers
+(`python:3.11-slim`, `node:22`, repo bind-mounted). Two things to know first:
+
+- **`scripts/ci/run_madscientist_tests.py` drops the `robotaxi` database** and
+  defaults to `localhost:27017` — the stack's own Mongo. Run the Python job
+  only against a throwaway `mongo:6.0` on its own Docker network.
+- **`mcp/console` `npm test` fails on this checkout.** `core.autocrlf=true`
+  checks the skill templates out as CRLF, and `test/robots.js` and
+  `test/tasks.js` compare them against `\n`. An LF export (`git archive`) of
+  the same commit passes, so it is a checkout artefact, not a defect.
 
 ## Conventions
 
@@ -142,10 +182,12 @@ to verify via CI on a pull request rather than locally.
 - **No `.env` exists**, only `.env.example`. Every compose variable is
   `${VAR:-default}`, so the stack runs without one, but the SMART-E assistant
   needs at least one LLM API key set there.
-- **The WSL VM gets 7.5 GB** and OOM-kills camera-observation training
-  (`donut_camera` needs ~6.6 GB) with no traceback. Vector courses fit. Raising
-  it means editing `.wslconfig` and `wsl --shutdown`, which stops every
-  container — ask first.
+- **The WSL VM is capped at 9 GB** by `.wslconfig` (Docker sees ~8.7 GiB).
+  The 7.5 GB default OOM-killed camera-observation training (`donut_camera`
+  needs ~6.6 GB) with no traceback — `docker inspect` `.State.OOMKilled` is the
+  only tell. mjlab smoke jobs fit; camera courses are untested at 9 GB.
+  Changing it means editing `.wslconfig` and `wsl --shutdown`, which stops
+  every container — ask first.
 - **`secrets/` is an empty placeholder**, bind-mounted read-only into the
   madscientist container for Gmail OAuth tokens and similar. Its own
   `.gitignore` excludes everything but itself — do not weaken that, and never
