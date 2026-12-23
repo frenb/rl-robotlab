@@ -11,6 +11,8 @@ from g1 import experiment_design, gyms, launch, reward_design  # noqa: E402
 
 def test_default_task_is_one_of_the_robots():
     assert gyms.GYMS.matches(launch.DEFAULT_TASK)
+    assert gyms.GYMS.matches("Mjlab-Stairs-Flat-Unitree-G1")
+    assert gyms.GYMS.gym_id("Mjlab-Stairs-Flat-Unitree-G1") == "g1:Mjlab-Stairs-Flat-Unitree-G1"
 
 
 def test_gym_doc():

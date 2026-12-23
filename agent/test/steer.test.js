@@ -6,7 +6,7 @@ import { config } from '../src/config.js';
 Object.assign(config, { anthropicKey: 'test-key', cursorKey: '', openaiKey: '', googleKey: '', xaiKey: '' });
 
 /** An Anthropic stream for one reply: text, then tool calls. */
-function reply({ text = '', calls = [] }) {
+function reply({ text = '', calls = [], stop }) {
   const events = [['message_start', { message: { usage: { input_tokens: 1 } } }]];
   const blocks = [...(text ? [{ type: 'text', text: '' }] : []), ...calls.map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: {} }))];
   blocks.forEach((b, index) => {
@@ -15,7 +15,7 @@ function reply({ text = '', calls = [] }) {
     else events.push(['content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: '{}' } }]);
     events.push(['content_block_stop', { index }]);
   });
-  events.push(['message_delta', { delta: { stop_reason: calls.length ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 1 } }]);
+  events.push(['message_delta', { delta: { stop_reason: stop ?? (calls.length ? 'tool_use' : 'end_turn') }, usage: { output_tokens: 1 } }]);
   const body = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
   return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
@@ -81,6 +81,25 @@ test('a message sent now as the model finishes keeps the turn going', async () =
     assert.equal(requests.length, 2);
     assert.deepEqual(userTexts(requests[1].messages.at(-1)), ['wait, and job 3?']);
     assert.deepEqual(session.messages.map((m) => m.role), ['user', 'assistant', 'user', 'assistant']);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a reply cut off mid tool call drops the call and keeps the output-limit note', async () => {
+  const realFetch = globalThis.fetch;
+  let called = false;
+  const events = [];
+  fakeApi([{ text: 'Pulling the joint names.', calls: [{ id: 't1', name: 'get_job' }], stop: 'max_tokens' }]);
+  try {
+    const session = { id: 's3', messages: [], usage: {}, todos: [] };
+    await runTurn({ session, text: 'propose arm terms', tools: tools(() => { called = true; }), emit: (e) => events.push(e), approve: async () => true, inbox: [] });
+    assert.equal(called, false);
+    const last = session.messages.at(-1);
+    assert.equal(last.role, 'assistant');
+    assert.ok(last.content.every((b) => b.type !== 'tool_use'));
+    assert.match(userTexts(last).join(''), /hit the output limit/);
+    assert.match(events.at(-1).note, /hit the output limit/);
   } finally {
     globalThis.fetch = realFetch;
   }

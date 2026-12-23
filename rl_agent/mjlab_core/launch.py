@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import math
 from pathlib import Path
 import re
 
@@ -14,6 +15,13 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 ITERATION_RE = re.compile(r"Learning iteration\s+(\d+)\s*/\s*(\d+)")
 MEAN_REWARD_RE = re.compile(r"Mean (?:total )?reward:\s*(-?[\d.]+(?:e-?\d+)?)")
 EPISODE_LENGTH_RE = re.compile(r"Mean episode length:\s*(-?[\d.]+)")
+TERMINATION_RE = re.compile(r"Episode_Termination/(\w+):\s*(-?[\d.]+(?:e-?\d+)?)")
+# Terminations mjlab flags time_out=True (not falls), so the EVAL's fall_rate
+# doesn't count them either; out_of_terrain_bounds is one on velocity/stairs tasks.
+TIMEOUT_TERMS = ("time_out", "out_of_terrain_bounds")
+# Exact per-reset counts logged by train_entry.install_fall_counts with the EVAL's
+# rule (done & ~time_outs); preferred over the term counts when present.
+LAB_COUNT_RE = re.compile(r"Lab/(falls|episodes):\s*(-?[\d.]+(?:e-?\d+)?)")
 FLAG_RE = re.compile(r"^--[a-z][a-z0-9_.-]*$")
 
 
@@ -294,7 +302,108 @@ def parse_progress(line):
     match = EPISODE_LENGTH_RE.search(line)
     if match:
         found["mean_episode_length"] = float(match.group(1))
+    match = TERMINATION_RE.search(line)
+    if match:
+        found["termination"] = (match.group(1), float(match.group(2)))
+    match = LAB_COUNT_RE.search(line)
+    if match:
+        found["lab_count"] = (match.group(1), float(match.group(2)))
     return found
+
+
+class TrainFallRate:
+    """Fall rate during training, over the last ``window`` complete iterations.
+
+    Preferred: ``Lab/falls`` / ``Lab/episodes``, which train_entry logs per reset
+    with the EVAL's rule (an episode is a fall when it ended with no
+    ``time_out=True`` term), so the rate is sum(falls) / sum(episodes).
+    Fallback, for trainers without those lines: mjlab's per-term
+    ``Episode_Termination/*`` counts, as the share that aren't ``TIMEOUT_TERMS``
+    (an episode ending by two terms at once counts under both there).
+    An iteration's block is complete when the next ``Learning iteration`` header
+    arrives, so the value lags by one iteration. Training actions are sampled
+    (exploration noise), so this reads somewhat above a deterministic EVAL.
+    """
+
+    def __init__(self, window=10, timeout_terms=TIMEOUT_TERMS):
+        self.window = int(window)
+        self.timeout_terms = tuple(timeout_terms)
+        self.current = None
+        self.current_iteration = None
+        self.blocks = []
+        # (iteration, windowed rate) for each completed block, until drain() takes them.
+        self.points = []
+
+    def feed(self, parsed):
+        if "iteration" in parsed:
+            if self.current:
+                self.blocks = (self.blocks + [self.current])[-self.window:]
+                rate = self.value()
+                if rate is not None and self.current_iteration is not None:
+                    self.points.append((self.current_iteration, rate))
+            self.current = {}
+            self.current_iteration = parsed["iteration"]
+        for key in ("termination", "lab_count"):
+            if key in parsed and self.current is not None:
+                name, value = parsed[key]
+                if value >= 0 and math.isfinite(value):
+                    self.current[("lab", name) if key == "lab_count" else name] = value
+
+    def value(self):
+        lab = [b for b in self.blocks if ("lab", "episodes") in b]
+        if lab:
+            episodes = sum(b[("lab", "episodes")] for b in lab)
+            if episodes <= 0:
+                return None
+            return min(1.0, sum(b.get(("lab", "falls"), 0.0) for b in lab) / episodes)
+        terms = [{k: v for k, v in b.items() if isinstance(k, str)} for b in self.blocks]
+        total = sum(sum(b.values()) for b in terms)
+        if total <= 0:
+            return None
+        timeouts = sum(b.get(t, 0.0) for b in terms for t in self.timeout_terms)
+        return (total - timeouts) / total
+
+    def drain(self):
+        """The (iteration, rate) points recorded since the last drain."""
+        points, self.points = self.points, []
+        return points
+
+
+class ScalarLog:
+    """Lab-side TensorBoard scalars (e.g. Train/fall_rate) in a run folder.
+
+    Its own event file next to rsl_rl's; the dashboard reads every event file at
+    the top of a run folder and merges tags, so these appear on the Metrics tab.
+    A missing tensorboard package or an unwritable folder only disables it.
+    """
+
+    SUFFIX = ".lab"
+
+    def __init__(self, run_dir):
+        self.run_dir = str(run_dir)
+        self.writer = None
+        self.failed = False
+
+    def add(self, tag, points):
+        if self.failed or not points:
+            return
+        try:
+            if self.writer is None:
+                from torch.utils.tensorboard import SummaryWriter
+                self.writer = SummaryWriter(log_dir=self.run_dir, filename_suffix=self.SUFFIX)
+            for step, value in points:
+                self.writer.add_scalar(tag, float(value), int(step))
+            self.writer.flush()
+        except Exception:  # noqa: BLE001
+            self.failed = True
+
+    def close(self):
+        if self.writer is not None:
+            try:
+                self.writer.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.writer = None
 
 
 EVAL_PROGRESS_PREFIX = "EVAL_PROGRESS "

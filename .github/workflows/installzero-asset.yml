@@ -3,11 +3,19 @@
 # release (it asks first). Run it by hand for an existing release; ref picks
 # what the copy installs (default: the release's tag; "default" for the
 # default branch, for a release that predates install.md).
+#
+# The InstallZero version is install.ps1's default on the default branch, so
+# the one-liner and this file always match (installzero-update.yml bumps it).
+# When install.ps1 changes on main, the latest release's installzero.exe is
+# replaced with the new version, tagged with the project its copy had.
 name: InstallZero release asset
 
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths: [install.ps1]
   workflow_dispatch:
     inputs:
       release:
@@ -20,16 +28,23 @@ on:
 permissions:
   contents: write
 
-env:
-  INSTALLZERO_VERSION: v0.1.9
-
 jobs:
   attach:
+    # lab-snapshot holds data (scripts/Publish-LabSnapshot.ps1), not something to install.
+    if: github.event.release.tag_name != 'lab-snapshot'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download InstallZero and check it against SHA256SUMS
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          base="https://github.com/InstallZero/installzero/releases/download/$INSTALLZERO_VERSION"
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/install.ps1?ref=$BRANCH" -H 'Accept: application/vnd.github.raw' \
+            | sed -n "s/.*INSTALLZERO_VERSION } else { '\(v[0-9][0-9.]*\)' }.*/\1/p")
+          [ -n "$version" ] || { echo "no InstallZero version in install.ps1"; exit 1; }
+          echo "installzero $version"
+          base="https://github.com/InstallZero/installzero/releases/download/$version"
           curl -fsSL -o installzero-linux-amd64 "$base/installzero-linux-amd64" \
                      -o installzero-windows-amd64.exe "$base/installzero-windows-amd64.exe" \
                      -o SHA256SUMS "$base/SHA256SUMS"
@@ -38,15 +53,24 @@ jobs:
 
       - name: Tag it with this repo and attach it
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ github.event.release.tag_name || inputs.release }}
           REF: ${{ inputs.ref }}
         run: |
-          case "$REF" in
-            "") project="$GITHUB_REPOSITORY@$RELEASE" ;;
-            default) project="$GITHUB_REPOSITORY" ;;
-            *) project="$GITHUB_REPOSITORY@$REF" ;;
-          esac
+          release="$RELEASE"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            release=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            if ! gh release download "$release" -R "$GITHUB_REPOSITORY" -p installzero.exe -O current.exe; then
+              echo "$release has no installzero.exe to update"; exit 0
+            fi
+            project=$(./installzero-linux-amd64 tag --show current.exe)
+            case "$project" in *"has no project tag") echo "$release's installzero.exe has no project tag"; exit 1 ;; esac
+          else
+            case "$REF" in
+              "") project="$GITHUB_REPOSITORY@$release" ;;
+              default) project="$GITHUB_REPOSITORY" ;;
+              *) project="$GITHUB_REPOSITORY@$REF" ;;
+            esac
+          fi
           ./installzero-linux-amd64 tag "$project" -i installzero-windows-amd64.exe -o installzero.exe
           ./installzero-linux-amd64 tag --show installzero.exe
-          gh release upload "$RELEASE" installzero.exe --clobber -R "$GITHUB_REPOSITORY"
+          gh release upload "$release" installzero.exe --clobber -R "$GITHUB_REPOSITORY"

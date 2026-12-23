@@ -34,8 +34,8 @@ function mediaRoots() {
 }
 
 /** A trainer media path as a dashboard URL and the file on this host. */
-function mediaFile(p) {
-  const root = typeof p === 'string' && mediaRoots().find(([prefix]) => p.startsWith(prefix));
+function mediaFile(p, roots) {
+  const root = typeof p === 'string' && roots.find(([prefix]) => p.startsWith(prefix));
   if (!root) return null;
   return {
     url: `${BASE_URL}/media?path=${encodeURIComponent(p)}`,
@@ -45,16 +45,16 @@ function mediaFile(p) {
 
 /** Progression video, its GIF and the checkpoint clips (each with its GIF) of a training job, or null.
  * A car clip's iteration is the train step of the eval it recorded. */
-export function jobMedia(j) {
+export function jobMedia(j, roots = mediaRoots()) {
   const media = {};
-  const video = mediaFile(j.progress_video);
-  const gif = mediaFile(j.progress_gif);
+  const video = mediaFile(j.progress_video, roots);
+  const gif = mediaFile(j.progress_gif, roots);
   if (video) media.progress_video = video;
   if (gif) media.progress_gif = gif;
   const clips = (Array.isArray(j.videos) ? j.videos : [])
     .map((c) => {
-      const clip = { iteration: c && c.iteration, ...mediaFile(c && c.path) };
-      const clipGif = mediaFile(c && c.gif);
+      const clip = { iteration: c && c.iteration, ...mediaFile(c && c.path, roots) };
+      const clipGif = mediaFile(c && c.gif, roots);
       if (clipGif) clip.gif = clipGif;
       return clip;
     })
@@ -63,12 +63,12 @@ export function jobMedia(j) {
   return Object.keys(media).length ? media : null;
 }
 
-export function jobRow(j) {
+export function jobRow(j, roots = mediaRoots()) {
   const duck = isDuck(j);
   const row = { _id: String(j._id), created_at: objectIdTime(j._id), robot: robotOf(j), ...compact(j, duck ? DUCK_ROW_KEYS : JOB_ROW_KEYS) };
   if (typeof row.percent_complete === 'number') row.percent_complete = Math.round(row.percent_complete * 10) / 10;
   if (duck && j.eval_results) row.eval_results = compact(j.eval_results, DUCK_EVAL_KEYS);
-  const media = jobMedia(j);
+  const media = jobMedia(j, roots);
   if (media) row.media = { ...media, training_clips: media.training_clips && media.training_clips.length };
   if (j.eval_error) row.eval_error = truncate(j.eval_error, 300);
   if (j.curriculum_run_id) {
@@ -203,7 +203,9 @@ export function register(server) {
       counts[j.status] = (counts[j.status] || 0) + 1;
       robots[robotOf(j)] = (robots[robotOf(j)] || 0) + 1;
     }
-    const mapped = rows.map(jobRow);
+    // The roots come from every robots/*/robot.yaml; read them once, not per job.
+    const roots = mediaRoots();
+    const mapped = rows.map((j) => jobRow(j, roots));
     const entries = group_curricula ? groupByCurriculum(mapped) : mapped;
     return { total_jobs: all.length, status_counts: counts, robot_counts: robots, matched: rows.length, jobs: entries.slice(0, limit) };
   });

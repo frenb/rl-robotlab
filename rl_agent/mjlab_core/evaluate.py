@@ -104,6 +104,30 @@ class EpisodeCounters:
         return out
 
 
+def make_trackers(raw_env, factories):
+    """Build a robot plugin's episode trackers for this env.
+
+    Each factory is ``fn(raw_env) -> tracker | None`` (None: the task has nothing
+    to track). A tracker has ``step(done)``, called right after every
+    ``env.step``, and ``summary() -> dict`` of finite JSON numbers.
+    """
+    trackers = []
+    for factory in factories or ():
+        tracker = factory(raw_env)
+        if tracker is not None:
+            trackers.append(tracker)
+    return trackers
+
+
+def tracker_summary(trackers):
+    out = {}
+    for tracker in trackers:
+        for key, value in (tracker.summary() or {}).items():
+            if isinstance(value, (int, float)) and math.isfinite(float(value)):
+                out[key] = value
+    return out
+
+
 def episode_metric_means(sums, counts):
     """``{"<name>_per_episode": mean}`` for each metric seen in a finished episode."""
     return {f"{name}_per_episode": sums[name] / counts[name] for name in sums if counts.get(name)}
@@ -313,10 +337,12 @@ def _rollout_payload(task_id, checkpoint, num_envs, steps, episode_steps, fallen
 def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), fallen_probability=None,
              extra_metrics=None, on_progress=None, progress_interval_s=3.0, traces_out=None,
              video_dir=None, clip_interval=500, clip_seconds=5.0, stop_on_done=False,
-             camera=None, clip_size=(640, 480), log_dir=None, episode_counters=None):
+             camera=None, clip_size=(640, 480), log_dir=None, episode_counters=None,
+             episode_trackers=None):
     """``extra_metrics(env_cfg, runner, device) -> dict`` adds robot-specific
     metrics (e.g. OpenBeni's jump trials) from the loaded checkpoint.
-    ``episode_counters`` (see ``EpisodeCounters``) adds per-episode count totals."""
+    ``episode_counters`` (see ``EpisodeCounters``) adds per-episode count totals.
+    ``episode_trackers`` (see ``make_trackers``) see every step of this rollout."""
     for mod in register_modules:
         importlib.import_module(mod)
     configure_torch_backends()
@@ -377,6 +403,7 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
     step_rew_cnt = 0
     em_sums, em_counts = {}, {}
     counters = EpisodeCounters(episode_counters)
+    trackers = make_trackers(env.unwrapped, episode_trackers)
     obs, _ = env.reset()
     try:
         with torch.inference_mode():
@@ -401,6 +428,8 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
                             all_log_counts[k] = all_log_counts.get(k, 0) + 1
                 accumulate_episode_metrics(env_log, int(done.sum()), em_sums, em_counts)
                 counters.record(env.unwrapped, done)
+                for tracker in trackers:
+                    tracker.step(done)
                 if recorder is not None:
                     n = recorder._n
                     recorder.after_step(
@@ -451,7 +480,8 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
                         "results": _rollout_payload(
                             task_id, checkpoint, num_envs, steps, episode_steps, fallen_probability,
                             settings, dt, done_returns, done_lengths, falls, timeouts, start,
-                            {**episode_metric_means(em_sums, em_counts), **counters.summary()}),
+                            {**episode_metric_means(em_sums, em_counts), **counters.summary(),
+                             **tracker_summary(trackers)}),
                     })
     finally:
         if clip_recorder is not None:
@@ -474,12 +504,13 @@ def evaluate(task_id, checkpoint, num_envs, steps, device, register_modules=(), 
         **_rollout_payload(
             task_id, checkpoint, num_envs, steps, episode_steps, fallen_probability,
             settings, dt, done_returns, done_lengths, falls, timeouts, start,
-            {**episode_metric_means(em_sums, em_counts), **counters.summary()}),
+            {**episode_metric_means(em_sums, em_counts), **counters.summary(),
+             **tracker_summary(trackers)}),
         **extra,
     }
 
 
-def main(register_modules=(), extra_metrics=None, episode_counters=None):
+def main(register_modules=(), extra_metrics=None, episode_counters=None, episode_trackers=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task_id")
     parser.add_argument("--checkpoint", required=True)
@@ -523,7 +554,8 @@ def main(register_modules=(), extra_metrics=None, episode_counters=None):
                       clip_interval=args.clip_interval, clip_seconds=args.clip_seconds,
                       stop_on_done=args.stop_on_done, camera=camera,
                       clip_size=(args.clip_width, args.clip_height),
-                      log_dir=args.log_dir, episode_counters=episode_counters)
+                      log_dir=args.log_dir, episode_counters=episode_counters,
+                      episode_trackers=episode_trackers)
     with open(args.out, "w") as f:
         json.dump(result, f, indent=2)
     print(json.dumps(result))

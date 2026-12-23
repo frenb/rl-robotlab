@@ -13,5 +13,5 @@ if __name__ == "__main__":
     _core.run_cli(
         camera=launch.CAMERA, clip_size=launch.CLIP_SIZE, clip_dir=launch.CLIP_DIR,
         default_seconds=launch.DEFAULTS["seconds_per_checkpoint"],
-        register_modules=(),
+        register_modules=("g1.tasks",),
     )

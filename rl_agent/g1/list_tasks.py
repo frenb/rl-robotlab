@@ -9,7 +9,7 @@ import reward_design  # noqa: E402
 from gyms import TASK_PATTERN  # noqa: E402
 from mjlab_core.task_listing import print_listing  # noqa: E402
 
-REGISTER_MODULES = ()
+REGISTER_MODULES = ("g1.tasks",)
 
 if __name__ == "__main__":
     print_listing(TASK_PATTERN, reward_design.function_catalog, REGISTER_MODULES)

@@ -16,6 +16,7 @@ candidate `SKILL.md` against the current one.
 |---|---|---|
 | [`analytic-gates`](analytic-gates/SKILL.md) | built; case `wcourse_gates` | `goals.json` ordered SI layout; visual-only geoms; signed-distance crossing with reset seeding; `goal_reached` / `goal_time_cost` wired; finite under zero/random actions |
 | [`import-robot`](import-robot/SKILL.md) | built; case `go1` (6 robots imported: `go1`, `g1`, `aliengo`, `pupper`, `qmini`, `tron1`) | manifest validates; tasks register; a short training run starts, exports and records clips |
+| [`import-gym`](import-gym/SKILL.md) | built; cases `list_parkour`, `runnable_wcourse` | catalog row has environment and task copy; collection groups by task; listed gyms stay untrained; runnable gyms open launch with that gym |
 | [`author-task`](author-task/SKILL.md) | built; cases `aliengo`, `booster_t1`, `kuka_iiwa14` (also authored `pupper`, `qmini`, `tron1`) | model fetched with its license; tasks register; robot holds up under zero actions (stands / ≥ 1 s biped / holds pose); no NaNs under random actions; a short run raises the reward |
 | [`develop-curriculum`](develop-curriculum/SKILL.md) | built; cases `go1_push_curriculum`, `openbeni_jump_curriculum` | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | [`design-reward`](design-reward/SKILL.md) | built; cases `aliengo_bounce`, `openbeni_jump_roll` | design lints; it changes the intended terms only; every term stays finite; a short run trains without NaNs |

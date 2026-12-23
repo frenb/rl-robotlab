@@ -25,8 +25,19 @@ for (const key of Object.keys(fileEnv)) {
   if (key.startsWith('AUTH_') && process.env[key] === undefined) process.env[key] = fileEnv[key];
 }
 
+/**
+ * The dashboard's Mongo URL. Compose names the host `mongo`; the host bridge (on
+ * Windows) reaches the same server on 127.0.0.1, where compose publishes it.
+ */
+function mongoUrl() {
+  const url = env.MONGODB_URL || env.MONGO_URL
+    || `mongodb://root:${encodeURIComponent(env.MONGO_ROOT_PASSWORD || 'example')}@mongo:27017/`;
+  return process.platform === 'win32' ? url.replace(/@mongo:/, '@127.0.0.1:') : url;
+}
+
 export const config = {
-  host: '127.0.0.1',
+  // 0.0.0.0 only in the agent container, whose port compose publishes on the host's 127.0.0.1.
+  host: env.AGENT_HOST || '127.0.0.1',
   port: Number(env.AGENT_PORT || 8790),
   anthropicKey: env.ANTHROPIC_API_KEY || '',
   cursorKey: env.CURSOR_API_KEY || '',
@@ -39,7 +50,11 @@ export const config = {
   dashboardUrl: env.ROBORACER_DASHBOARD_URL || 'http://localhost',
   consoleEntry: path.join(REPO_DIR, 'mcp', 'console', 'src', 'index.js'),
   mcpFile: path.join(AGENT_DIR, 'mcp.json'),
+  // Chats live in the lab's Mongo; .sessions holds only files from before that (imported once).
   sessionsDir: path.join(AGENT_DIR, '.sessions'),
+  sessionStore: env.AGENT_SESSION_STORE === 'files' ? 'files' : 'mongo',
+  mongoUrl: mongoUrl(),
+  databaseName: env.DATABASE_NAME || 'robotaxi',
   promptFile: path.join(AGENT_DIR, 'prompt.md'),
   settingsFile: path.join(AGENT_DIR, '.settings.json'),
   // Pages that may talk to the bridge: the dashboard and the Vite dev server.

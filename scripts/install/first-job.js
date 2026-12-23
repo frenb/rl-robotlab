@@ -10,12 +10,18 @@
 //
 //   FIRST_JOB_GYM_ID      gym _id (default: the v13 starter gym)
 //   FIRST_JOB_ITERATIONS  training iterations (default 2000)
+//   FIRST_JOB_IMAGE       image id of the running sim-controller; only a first
+//                         job stamped with it counts, so one restored from
+//                         another install's data does not
 
 const gymId = process.env.FIRST_JOB_GYM_ID || '6aafa685c2736b990584403f';
 const iterations = parseInt(process.env.FIRST_JOB_ITERATIONS || '2000', 10);
+const image = process.env.FIRST_JOB_IMAGE || '';
+// Car jobs carry no robot field; a MuJoCo install's first job is another robot's.
+const mine = {installer_first_job: true, installer_image: image, robot: {$in: [null, 'roboracer']}};
 
-db.jobs.updateMany({installer_first_job: true, status: 'FAILED'}, {$set: {installer_first_job: false}});
-const existing = db.jobs.findOne({installer_first_job: true}, {status: 1});
+db.jobs.updateMany({...mine, status: 'FAILED'}, {$set: {installer_first_job: false}});
+const existing = db.jobs.findOne(mine, {status: 1});
 if (existing) {
   print('FIRST_JOB ' + existing._id.toString() + ' ' + existing.status);
 } else {
@@ -30,7 +36,7 @@ if (existing) {
     demo_job_id: '', pass_through_actions: false, nn_size_x: '', nn_size_y: '', seed: 0,
     skip_first_eval: true, bc_pretrain_steps: 0,
     gym_id: g._id ? g._id.toString() : '', gym_name: g.name || '', gym_file_path: g.file_path || '',
-    percent_complete: 0, installer_first_job: true,
+    percent_complete: 0, installer_first_job: true, installer_image: image,
   };
   if (g.default_course_type) job.course_type = g.default_course_type;
   if (rd) { job.reward_design_id = rd._id.toString(); job.reward_design_name = rd.name; }

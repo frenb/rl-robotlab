@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
-import { REPO_DIR } from './config.js';
+import { REPO_DIR, config } from './config.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 
@@ -13,8 +14,10 @@ const expand = (s) => String(s)
  * Extra stdio MCP servers from a Cursor-style mcp.json (`{ "mcpServers": { name: { command, args, env } } }`).
  * Entries with `"disabled": true`, URL-only entries and the built-in roboracer-console are skipped.
  * `readOnlyTools` names tools to treat as read-only (run without approval, offered in Ask and Plan modes).
+ * `viaRunner: true` marks a server that runs on the Windows desktop: off Windows (the bridge's
+ * container) it is reached through the lab runner by scripts/runner/relay-stdio.mjs instead.
  */
-export function loadMcpServers(file) {
+export function loadMcpServers(file, platform = process.platform) {
   if (!fs.existsSync(file)) return [];
   let parsed;
   try {
@@ -29,13 +32,24 @@ export function loadMcpServers(file) {
       console.warn(`MCP server ${name} in ${file} has no command; only stdio servers are supported`);
       return [];
     }
+    const readOnlyTools = Array.isArray(s.readOnlyTools) ? s.readOnlyTools : [];
+    if (s.viaRunner && platform !== 'win32') {
+      return [{
+        name,
+        command: process.execPath,
+        args: [path.join(REPO_DIR, 'scripts', 'runner', 'relay-stdio.mjs'), name],
+        env: { ROBORACER_DASHBOARD_URL: config.dashboardUrl },
+        cwd: REPO_DIR,
+        readOnlyTools,
+      }];
+    }
     return [{
       name,
       command: expand(s.command),
       args: (s.args || []).map(expand),
       env: Object.fromEntries(Object.entries(s.env || {}).map(([k, v]) => [k, expand(v)])),
       cwd: s.cwd ? expand(s.cwd) : REPO_DIR,
-      readOnlyTools: Array.isArray(s.readOnlyTools) ? s.readOnlyTools : [],
+      readOnlyTools,
     }];
   });
 }

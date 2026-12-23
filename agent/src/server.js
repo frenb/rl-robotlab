@@ -6,7 +6,7 @@ import { cursorCatalog, cursorProblem, dropAgent } from './cursor.js';
 import { catalogProblem } from './catalog.js';
 import { defaultModel, listModels } from './models.js';
 import { PROVIDERS, providerProblems } from './openai.js';
-import { deleteSession, listSessions, loadSession, newSession, saveSession } from './sessions.js';
+import { deleteSession, listSessions, loadSession, newSession, openSessions, saveSession } from './sessions.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { Toolbox } from './toolbox.js';
 import { shell } from './shell.js';
@@ -14,6 +14,7 @@ import { createSkillTools } from './skill_bench.js';
 import { fileForViewer, searchFiles, workspace } from './workspace.js';
 import { pullRequests } from './pull_request.js';
 import { authRequired, labTokenFromRequest, roleFromRequest } from './role.js';
+import { modelFailure } from './model_error.js';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const MAX_IMAGES = 8;
@@ -141,8 +142,8 @@ async function streamTurn(req, res, id) {
   };
   res.on('close', () => {
     if (finished) return;
+    // Keep the turn going so a refresh can pick the answer back up. A later message replaces it.
     run.orphaned = true;
-    run.controller.abort(new Error('the page closed the connection'));
   });
   const approve = (call) => new Promise((resolve) => {
     run.approvals.set(call.id, resolve);
@@ -151,10 +152,17 @@ async function streamTurn(req, res, id) {
 
   try {
     await runTurn({ session, text, context, options, attachments, images, tools, emit, approve, signal, inbox: run.inbox });
+    delete session.lastError;
+    delete session.lastErrorModel;
   } catch (e) {
     const interrupted = signal.aborted && signal.reason?.message === INTERRUPTED;
     if (!interrupted) console.warn(`${new Date().toISOString()} turn failed in chat ${id} (${session.model}): ${signal.aborted ? `stopped: ${signal.reason?.message}` : e.stack || e.message}`);
-    emit(interrupted ? { type: 'status', text: 'Interrupted to send your message.' } : { type: 'error', message: signal.aborted ? 'Stopped.' : e.message });
+    const message = interrupted ? null : signal.aborted ? 'Stopped.' : modelFailure(e.message, session.model);
+    if (message) {
+      session.lastError = message;
+      session.lastErrorModel = session.model || null;
+    }
+    emit(interrupted ? { type: 'status', text: 'Interrupted to send your message.' } : { type: 'error', message });
   } finally {
     finished = true;
     if (running.get(id) === run) running.delete(id);
@@ -248,12 +256,13 @@ async function route(req, res) {
     if (compacted) await saveSession(session);
     return send(req, res, 200, { ...session, compacted });
   } else if (req.method === 'POST' && action === 'fork') {
-    // Split the chat at a user message. That message stays; the other side is a new archived chat.
+    // Split the chat at a stored message. That message stays; the other side is a new archived chat.
     if (running.has(id)) return send(req, res, 409, { error: 'wait for the current answer to finish' });
     const body = await readJson(req);
     const session = await loadSession(id);
     const archive = newSession();
-    applyFork(session, archive, { turn: body.turn, keep: body.keep });
+    const at = body.at == null ? undefined : Number(body.at);
+    applyFork(session, archive, { turn: body.turn, at: Number.isInteger(at) ? at : undefined, keep: body.keep });
     await saveSession(archive);
     try {
       await saveSession(session);
@@ -311,6 +320,10 @@ server.on('error', (e) => {
 
 server.listen(config.port, config.host, async () => {
   console.log(`robot-lab agent bridge on http://${config.host}:${config.port} (model ${config.model})`);
+  openSessions().then(
+    () => console.log(`Chats: ${config.sessionStore === 'files' ? config.sessionsDir : `Mongo ${config.databaseName}.agent_sessions`}`),
+    (e) => console.warn(`Chats: ${e.message}; retried on the next request`),
+  );
   if (!hasKey()) console.warn(`No model key: ${NO_KEY}. Chats will be refused.`);
   const s = await status();
   console.log(s.mcp === 'ok' ? `roboracer-console: ${s.servers[mcp.name]}` : `roboracer-console failed to start: ${s.error}`);

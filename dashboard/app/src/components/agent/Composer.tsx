@@ -7,6 +7,29 @@ import { Button } from '../ui';
 import { ModelOptions, ModelPicker } from './ModelPicker';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const DRAFT_KEY = 'agentDrafts';
+
+function draftId(id: string | null) {
+  return id ?? 'new';
+}
+
+function readDraft(id: string | null) {
+  try {
+    const all = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') as Record<string, string>;
+    return typeof all[draftId(id)] === 'string' ? all[draftId(id)] : '';
+  } catch {
+    return '';
+  }
+}
+
+function writeDraft(id: string | null, text: string) {
+  try {
+    const all = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') as Record<string, string>;
+    if (text) all[draftId(id)] = text;
+    else delete all[draftId(id)];
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(all));
+  } catch { /* ignore a full or blocked store */ }
+}
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: 'agent', label: 'Agent', hint: 'Uses every tool; changes wait for approval unless auto-run is on' },
   { id: 'ask', label: 'Ask', hint: 'Read-only: looks things up and answers, changes nothing' },
@@ -46,7 +69,8 @@ function Pill({ value, onChange, options, title, className }: {
   );
 }
 
-export function Composer({ prefs, update, models, defaultModel, online, busy, queued, sendingNow, onSubmit, onSendNow, onStop, onUnqueue, onSendQueuedNow, commands, onError }: {
+export function Composer({ sessionId, prefs, update, models, defaultModel, online, busy, queued, sendingNow, onSubmit, onSendNow, onStop, onUnqueue, onSendQueuedNow, commands, onError }: {
+  sessionId: string | null;
   prefs: ChatPrefs;
   update: (patch: Partial<ChatPrefs>) => void;
   models: AgentModel[];
@@ -65,12 +89,20 @@ export function Composer({ prefs, update, models, defaultModel, online, busy, qu
   commands: Command[];
   onError: (message: string) => void;
 }) {
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => readDraft(sessionId));
   const [images, setImages] = useState<ImageAttachment[]>([]);
   const [caret, setCaret] = useState(0);
   const [pick, setPick] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const draftFor = useRef(sessionId);
+  useEffect(() => {
+    if (draftFor.current === sessionId) return;
+    draftFor.current = sessionId;
+    setDraft(readDraft(sessionId));
+    setImages([]);
+  }, [sessionId]);
+  useEffect(() => { writeDraft(draftFor.current, draft); }, [draft]);
 
   const modelId = prefs.model || defaultModel;
   const model = models.find((m) => m.id === modelId);

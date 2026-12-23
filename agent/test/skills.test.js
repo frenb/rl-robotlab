@@ -20,6 +20,7 @@ test("all repo skills are listed with valid front matter", () => {
   const lines = skillLines();
   assert.ok(lines.some((l) => l.startsWith('- **analytic-gates** (skills/analytic-gates/SKILL.md): Ports Unity Goal-N race gates')));
   assert.ok(lines.some((l) => l.startsWith('- **import-robot** (skills/import-robot/SKILL.md): Adds a new mjlab robot')));
+  assert.ok(lines.some((l) => l.startsWith('- **import-gym** (skills/import-gym/SKILL.md): Lists a gym in the lab collection')));
   assert.ok(lines.some((l) => l.startsWith('- **author-task** (skills/author-task/SKILL.md): Writes a first mjlab training task')));
   assert.ok(lines.some((l) => l.startsWith('- **develop-curriculum** (skills/develop-curriculum/SKILL.md): Designs, validates and launches')));
   assert.ok(lines.some((l) => l.startsWith('- **design-reward** (skills/design-reward/SKILL.md): Writes a reward design')));

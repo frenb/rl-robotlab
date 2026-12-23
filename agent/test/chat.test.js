@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  appendUserContent, applyFork, applyOptions, attachmentBlocks, FORK_ACK, forkMessages, rewind, serverResultText, toolsForMode, turnStarts,
+  appendUserContent, applyFork, applyOptions, attachmentBlocks, FORK_ACK, forkAtMessage, forkMessages, rewind, serverResultText, toolsForMode, turnStarts,
 } from '../src/agent.js';
 import { toolUseId, transcript } from '../src/cursor.js';
 import { cursorSelection, describe, fromAnthropic, fromCursor, providerOf, requestParams } from '../src/models.js';
@@ -60,6 +60,26 @@ test('fork keeps the chosen side, including the message, and returns the other s
   assert.deepEqual(below.kept[0].content, [text('second')]);
   assert.equal(below.kept.at(-1).content[0].text, 'third');
   assert.equal(JSON.stringify(messages), JSON.stringify(thread()));
+});
+
+test('fork at an assistant message keeps that reply and the chosen side', () => {
+  const messages = thread();
+  const above = forkAtMessage(messages, 5, 'above');
+  assert.equal(above.kept.at(-1).content[0].text, 'answer');
+  assert.deepEqual(above.cut.map((m) => m.content.at(-1).text), ['third']);
+
+  const below = forkAtMessage(messages, 5, 'below');
+  assert.equal(below.kept[0].content[0].text, 'answer');
+  assert.equal(below.kept.at(-1).content[0].text, 'third');
+  assert.equal(below.cut.at(-1).content.at(-1).text, 'second');
+});
+
+test('fork at an assistant tool call keeps its result with the earlier side', () => {
+  const messages = thread();
+  const above = forkAtMessage(messages, 3, 'above');
+  assert.equal(above.kept.at(-2).content[0].type, 'tool_use');
+  assert.equal(above.kept.at(-1).content[0].type, 'tool_result');
+  assert.equal(above.cut[0].content.at(-1).text, 'second');
 });
 
 test('fork refuses an empty side and a missing message', () => {

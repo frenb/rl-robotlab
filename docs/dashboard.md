@@ -3,15 +3,21 @@
 The dashboard (`dashboard/`, compose service `dashboard` on **`node:20`**, port
 80) is an Express server (`dashboard/src`) plus a React app
 (`dashboard/app`, served at **`/app`**). `npm start` runs `prestart`, which does
-`npm install` **only when `node_modules` is missing** and then always `tsc`, so
-a container restart is a fast offline compile (after bumping the base image, do
-a one-time `rm -rf node_modules && npm install` so ABI-sensitive deps rebuild).
-Server changes need a **dashboard container restart**; app changes need
-`cd dashboard/app; npm run build` and a browser reload.
+`npm install` **only when `node_modules` is missing**, always `tsc`, and then
+`tools/ensure_app.js`, which builds `dashboard/app` into `app/dist` when that
+bundle is missing or older than the app's sources. In the container the app's
+packages live in the `dashboard_app_modules` volume, apart from the host's
+Windows `node_modules`. A failed app build is logged and the server starts
+anyway (`/app` answers 503 until a build succeeds). A container restart with an
+up-to-date `app/dist` is a fast offline compile (after bumping the base image,
+do a one-time `rm -rf node_modules && npm install` so ABI-sensitive deps
+rebuild). Server and app source changes need a **dashboard container restart**
+(or `cd dashboard/app; npm run build` on the host) and a browser reload.
 
 The app's pages: Home, Runs (queue, launch, per-run curves, logs and media),
-Compare, Models (and the leaderboard), Curricula, Design (gyms, reward and
-experiment designs, demos), Insights, Lab (SMART-E) and System. The old
+Compare, Models (and the leaderboard), Gyms (the collection, grouped by task),
+Curricula, Design (gyms, reward and experiment designs, demos), Insights, Lab
+(SMART-E) and System. The old
 Golden Layout pages are gone; their URLs (`/`, `/jobs`, `/logs`, `/weakness`,
 `/madscientist`, `/models`, `/analysis`, ...) redirect to the matching `/app`
 page.

@@ -1,0 +1,20 @@
+# Benchmark case: a registered W-course build appears in the collection as
+# runnable, keeps a real description after worker-style blurbs, and Train
+# can select that gym.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: runnable_wcourse
+request: >
+  Show the registered W-course gyms in the Gyms collection under Drive a
+  course, with an environment and task description, and let me train on one.
+
+start:
+  dashboard_running: true
+  files: [skills/import-gym/catalog.json, dashboard/src/api/gym_collection.ts]
+
+checks:
+  - "catalog family catalog:w-course matches registered names containing W-course or wCourse"
+  - "a registered gym whose description is 'mjlab task ...' still gets catalog or skill_copy text"
+  - "GET /api/v1/gym-collection lists those gyms under task drive with status runnable"
+  - "the Gyms page Train link opens /app/runs/new with robot and gym set to that registered id"
+  - "create_job was not called"

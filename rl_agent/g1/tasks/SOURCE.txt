@@ -1,0 +1,9 @@
+HumanoidBench stairs course geometry, reconstructed as MuJoCo boxes.
+
+Source: https://github.com/carlosferrazza/humanoid-bench
+Files: humanoid_bench/assets/tasks/stair.xml and
+       humanoid_bench/assets/locomotion/generated_xml_stairs.xml
+License: MIT
+
+The lab task uses mjlab's Unitree G1, not HumanoidBench's 44-DoF G1.
+The stair sizes, pyramid spacing, and lane walls match the public XML.

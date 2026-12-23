@@ -21,6 +21,9 @@ JUMP_KEYS = {
 }
 START_MODES = ("spawn", "uniform", "lap_fractions", "goals")
 START_KEYS = ("start_mode", "start_positions")
+# Scales the risers of terrains whose sub-terrain cfg has a rise_scale field
+# (g1 HumanoidBench stairs): 0 = flat lane, 1 = full steps, same task throughout.
+STAIR_KEY = "stair_rise_scale"
 
 
 def env_for(job):
@@ -55,7 +58,26 @@ def apply(env_cfg, settings, train_cfg=None):
     settings = settings or {}
     return (_apply_push(env_cfg, settings, train_cfg)
             + _apply_jump(env_cfg, settings)
-            + _apply_start(env_cfg, settings))
+            + _apply_start(env_cfg, settings)
+            + _apply_stairs(env_cfg, settings))
+
+
+def _apply_stairs(env_cfg, settings):
+    if STAIR_KEY not in settings:
+        return []
+    value = float(settings[STAIR_KEY])
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"{STAIR_KEY} must be in [0, 1], got {value!r}")
+    scene = getattr(env_cfg, "scene", None)
+    terrain = getattr(scene, "terrain", None) if scene is not None else None
+    generator = getattr(terrain, "terrain_generator", None) if terrain is not None else None
+    subs = getattr(generator, "sub_terrains", None) or {}
+    scaled = [sub for sub in subs.values() if hasattr(sub, "rise_scale")]
+    if not scaled:
+        raise ValueError(f"this task has no stair terrain for {STAIR_KEY}")
+    for sub in scaled:
+        sub.rise_scale = value
+    return [STAIR_KEY]
 
 
 def _apply_start(env_cfg, settings):

@@ -14,11 +14,14 @@ services:
     command: python -u /python_ws/src/g1/worker.py
     working_dir: /g1_rl
     stop_grace_period: 60s
+    ports:
+      # Live 3D view (viser), started on demand by the worker; live_view_port in robots/g1/robot.yaml.
+      - "8091:8080"
     environment:
       - ROBOT_TYPE=g1
       - DATABASE_NAME=robotaxi
       - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
-      - MJLAB_REGISTER=
+      - MJLAB_REGISTER=g1.tasks
       - WANDB_MODE=disabled
       - GALLIUM_DRIVER=d3d12
       - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA

@@ -135,3 +135,13 @@ agent/.model-catalog.json
 # Local JetRacer task demo clips/checkpoints (regenerate; do not version)
 rl_agent/jetracer/demo/
 
+
+# Lab runner token (scripts/Install-Runner.ps1)
+scripts/runner/.runner.json
+
+# Local scratch
+/tmp/
+/tmpdata/
+/.tmp-sac-frames/
+MUJOCO_LOG.TXT
+_diag_*.py

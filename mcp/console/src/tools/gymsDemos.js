@@ -18,9 +18,9 @@ export function register(server) {
 
   defineTool(server, 'list_gyms', {
     title: 'List gyms',
-    description: 'Gyms tab: where jobs run. roboracer gyms are Unity builds with a default course and designs; microduck gyms '
+    description: 'Registered gyms: where jobs run. roboracer gyms are Unity builds with a default course and designs; microduck gyms '
       + 'are the mjlab tasks the duck worker registers (task_id, skill, terrain, rollers, backlash). Duck rows leave out '
-      + 'the reward-term table; get_gym has it.',
+      + 'the reward-term table; get_gym has it. The Gyms collection (catalog descriptions grouped by task) is skills/import-gym; see skills/import-gym/SKILL.md.',
     readOnly: true,
     input: { robot: robotArg.optional().describe('Only this robot\'s gyms.'), include_archived: z.boolean().optional() },
   }, async ({ robot, include_archived }) => (await list('/get_gyms'))

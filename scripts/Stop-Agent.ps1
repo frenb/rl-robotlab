@@ -43,8 +43,11 @@ if ($sups.Count -eq 0) {
 
 $pids = @()
 try {
+    # Only node: when the agent container is up, Docker Desktop's own process holds the port.
     foreach ($c in @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) {
-        if ($c.OwningProcess) { $pids += [int]$c.OwningProcess }
+        if ($c.OwningProcess -and (Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue).ProcessName -eq 'node') {
+            $pids += [int]$c.OwningProcess
+        }
     }
 } catch { }
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |

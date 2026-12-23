@@ -179,6 +179,9 @@ def _base_env_cfg(
                 func=envs_mdp.bad_orientation,
                 params={"limit_angle": math.radians(60.0)},
             ),
+            # A rare contact blow-up leaves one env's state NaN; resetting it here
+            # keeps NaN out of the next observation, which rsl_rl treats as fatal.
+            "physics_nan": TerminationTermCfg(func=envs_mdp.nan_detection),
         },
         viewer=ViewerConfig(
             origin_type=ViewerConfig.OriginType.ASSET_BODY,

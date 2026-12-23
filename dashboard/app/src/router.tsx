@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
 import { CurriculaPage } from './pages/CurriculaPage';
+import { GymsPage, type GymsSearch } from './pages/GymsPage';
 import { CurriculumPage, type CurriculumSearch } from './pages/CurriculumPage';
 import { CurriculumRunPage } from './pages/CurriculumRunPage';
 import { COMPARE_TABS, ComparePage, type CompareSearch, type CompareTab } from './pages/ComparePage';
@@ -39,7 +40,7 @@ const launch = createRoute({
   getParentRoute: () => root,
   path: '/runs/new',
   component: LaunchPage,
-  validateSearch: (s: Record<string, unknown>): LaunchSearch => ({ from: str(s.from), robot: str(s.robot) }),
+  validateSearch: (s: Record<string, unknown>): LaunchSearch => ({ from: str(s.from), robot: str(s.robot), gym: str(s.gym) }),
 });
 const run = createRoute({
   getParentRoute: () => root,
@@ -91,6 +92,17 @@ const models = createRoute({
 });
 const model = createRoute({ getParentRoute: () => root, path: '/models/$modelId', component: ModelPage });
 
+const gyms = createRoute({
+  getParentRoute: () => root,
+  path: '/gyms',
+  component: GymsPage,
+  validateSearch: (s: Record<string, unknown>): GymsSearch => ({
+    task: str(s.task),
+    status: s.status === 'runnable' || s.status === 'listed' ? s.status : undefined,
+    q: str(s.q),
+    gym: str(s.gym),
+  }),
+});
 const curricula = createRoute({ getParentRoute: () => root, path: '/curricula', component: CurriculaPage });
 const curriculum = createRoute({
   getParentRoute: () => root,
@@ -139,7 +151,7 @@ const insights = createRoute({
 
 const system = createRoute({ getParentRoute: () => root, path: '/system', component: SystemPage });
 
-const routeTree = root.addChildren([home, runs, launch, run, compare, models, model, curricula, curriculum, curriculumRun, design, designTab, designItem, lab, proposal, experiment, insights, system]);
+const routeTree = root.addChildren([home, runs, launch, run, compare, models, model, gyms, curricula, curriculum, curriculumRun, design, designTab, designItem, lab, proposal, experiment, insights, system]);
 
 export const router = createRouter({ routeTree, basepath: '/app' });
 

@@ -1,14 +1,15 @@
-// Unity car clients on this host and the car trainer that drives them.
+// Unity car clients on the Windows desktop (directly from the host bridge, else
+// through the lab runner, see ../runner.js) and the car trainer that drives them.
 // The trainer (robotaxi.py in sim-controller) runs one env per client, so
 // its --num-envs must equal the number of clients or its first reset hangs.
 // Unity and MuJoCo gym builds both run as this player; headless is -batchmode
 // via the dashboard's /set_desired_gym (RunClientWrapper.ps1 polls it).
 
 import { z } from 'zod';
-import path from 'node:path';
 import { get, list, post } from '../api.js';
 import { defineTool, isDuck } from '../util.js';
-import { SCRIPTS, powershell, composeExec as sim } from '../docker.js';
+import { composeExec as sim } from '../docker.js';
+import { hostTask, requireRunner } from '../runner.js';
 
 const UNITY_PROCESS = 'robotaxi gym level 1';
 // ros-server plus ros-server-1..3 from compose/scale.yml.
@@ -18,16 +19,7 @@ const trainerCmd = (n) => `cd /python_ws/src && python -u robotaxi.py --num-envs
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function unityClients() {
-  // PrivateMemorySize64 (not WorkingSet) is what drives Windows commit charge;
-  // the MuJoCo gym balloons private/virt while WS stays ~2 GB until Event 2004.
-  const out = await powershell(['-Command',
-    `ConvertTo-Json -Compress -InputObject @(Get-Process -Name '${UNITY_PROCESS}' -ErrorAction SilentlyContinue | `
-    + "Select-Object Id, Path, Responding, "
-    + "@{n='Started';e={$_.StartTime.ToString('o')}}, "
-    + "@{n='PrivateMB';e={[math]::Round($_.PrivateMemorySize64/1MB)}}, "
-    + "@{n='WorkingSetMB';e={[math]::Round($_.WorkingSet64/1MB)}}, "
-    + "@{n='VirtualMB';e={[math]::Round($_.VirtualMemorySize64/1MB)}})"]);
-  return (JSON.parse(out.trim() || '[]') || []).map((p) => {
+  return (await hostTask('unity.list', {}, { timeoutS: 60 })).map((p) => {
     const m = /instances[\\/](\d+)[\\/]/i.exec(p.Path || '');
     const privateMb = Number(p.PrivateMB) || 0;
     const workingSetMb = Number(p.WorkingSetMB) || 0;
@@ -128,14 +120,17 @@ async function activeCarJobs() {
 }
 
 async function status() {
-  const [clients, procs, jobs, desired] = await Promise.all([
-    unityClients(), trainers(), activeCarJobs(), desiredGymRows().catch(() => []),
+  const [listed, procs, jobs, desired] = await Promise.all([
+    unityClients().catch((e) => e), trainers(), activeCarJobs(), desiredGymRows().catch(() => []),
   ]);
+  const unknown = listed instanceof Error ? listed.message : null;
+  const clients = unknown ? [] : listed;
   const trainer = procs[0] || null;
   const notes = [];
+  if (unknown) notes.push(`Unity clients unknown: ${unknown}`);
   if (procs.length > 1) notes.push(`${procs.length} car trainers are running; only one should be.`);
   if (!trainer) notes.push('No car trainer is running, so queued car jobs will not start.');
-  else if (trainer.num_envs !== clients.length) {
+  else if (!unknown && trainer.num_envs !== clients.length) {
     notes.push(`Trainer expects ${trainer.num_envs} client(s) but ${clients.length} are running; its next car job will hang on reset.`);
   }
   if (clients.some((c) => c.responding === false)) notes.push('A Unity client is not responding.');
@@ -147,12 +142,12 @@ async function status() {
   }
   const wanted = desired.find((r) => r.index === '*' && r.file_path) || desired.find((r) => r.file_path) || null;
   return {
-    unity_clients: clients,
-    client_count: clients.length,
+    unity_clients: unknown ? null : clients,
+    client_count: unknown ? null : clients.length,
     private_gb_total: Math.round(clients.reduce((s, c) => s + (c.private_gb || 0), 0) * 100) / 100,
     trainer,
     ...(procs.length > 1 ? { extra_trainers: procs.slice(1) } : {}),
-    in_sync: !!trainer && procs.length === 1 && trainer.num_envs === clients.length,
+    in_sync: unknown ? null : !!trainer && procs.length === 1 && trainer.num_envs === clients.length,
     active_car_jobs: jobs,
     desired_gym: wanted && {
       index: wanted.index,
@@ -175,8 +170,6 @@ async function stopTrainer() {
     await sleep(2000);
   }
 }
-
-const tail = (s, n = 12) => String(s).replace(/\r/g, '').trim().split('\n').slice(-n);
 
 export function register(server) {
   defineTool(server, 'get_unity_clients', {
@@ -251,6 +244,7 @@ export function register(server) {
       throw new Error(`car job ${jobs.map((j) => j.id).join(', ')} is IN_PROGRESS and drives these clients; `
         + 'pause it (update_jobs action pause) or wait for it to finish');
     }
+    await requireRunner('unity');
     const before = await status();
     const steps = [];
 
@@ -259,14 +253,12 @@ export function register(server) {
       steps.push(before.trainer ? `stopped trainer (was --num-envs ${before.trainer.num_envs})` : 'no trainer was running');
     }
 
-    let script;
+    const stagger = stagger_seconds ?? 15;
+    const { script_output: script } = await hostTask('unity.set_clients', { count, stagger_seconds: stagger },
+      { timeoutS: count === 0 ? 120 : 180 + stagger * count });
     if (count === 0) {
-      script = await powershell(['-File', path.join(SCRIPTS, 'Stop-Clients.ps1')], { timeoutMs: 120000 });
       steps.push('stopped all Unity clients');
     } else {
-      const stagger = stagger_seconds ?? 15;
-      script = await powershell(['-File', path.join(SCRIPTS, 'Start-Clients.ps1'), '-N', String(count), '-StaggerSeconds', String(stagger)],
-        { timeoutMs: (180 + stagger * count) * 1000 });
       steps.push(`started ${count} Unity client(s)`);
       if (restart_trainer) {
         await sim(['-d', 'sim-controller', 'bash', '-c', trainerCmd(count)]);
@@ -284,7 +276,7 @@ export function register(server) {
       steps,
       before: { client_count: before.client_count, trainer_num_envs: before.trainer && before.trainer.num_envs },
       after,
-      script_output: tail(script),
+      script_output: script,
       note: 'NUM_ENVS in .env still sets --num-envs for the trainer started when sim-controller is recreated.',
     };
   });

@@ -235,7 +235,7 @@ $script:ActiveCwd     = $null
 # The SOURCE build exe the currently-running binary was mirrored from.
 # Gym switching compares the dashboard's desired source against this so
 # we only restart when the requested build genuinely differs.
-$script:ActiveGymSource = $GymSource
+$script:ActiveGymSource = [Environment]::ExpandEnvironmentVariables($GymSource)
 # ...and when it was last built. Comparing the path alone is not enough:
 # rebuilding a gym IN PLACE (same folder, same name) leaves the path
 # identical, so the swap is skipped and the actor keeps running the old
@@ -357,6 +357,8 @@ function Get-DesiredGym {
         if ($p.Length -ge 2 -and $p[0] -eq $p[-1] -and ($p[0] -eq '"' -or $p[0] -eq "'")) {
             $p = $p.Substring(1, $p.Length - 2).Trim()
         }
+        # Shared gyms are stored as %LOCALAPPDATA%\Programs\rl-robotlab\gyms\<folder>\...
+        $p = [Environment]::ExpandEnvironmentVariables($p)
         return @{ Path = $p; Headless = ($obj.headless -eq $true) }
     } catch {
         # Dashboard not reachable / no gym set yet — not an error.

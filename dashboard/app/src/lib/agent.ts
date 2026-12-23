@@ -19,6 +19,8 @@ export interface AgentStatus {
   anthropic: boolean;
   /** `ok`, `off` (no CURSOR_API_KEY) or why Cursor's models can't be listed. */
   cursor: string;
+  /** Per direct provider: `ok`, `off`, or why that provider's models can't be listed. */
+  providers?: Record<string, string>;
   tools: number;
   mcp: 'ok' | 'error';
   error?: string;
@@ -89,11 +91,11 @@ export interface ContextUse { used: number; limit: number }
 export interface ImageAttachment { media_type: string; data: string }
 
 export type ChatItem =
-  | { kind: 'user'; text: string; turn: number; images?: string[]; files?: string[] }
-  | { kind: 'text'; text: string }
-  | { kind: 'thinking'; text: string }
-  | { kind: 'tool'; id: string; name: string; input: unknown; approval: Approval; preview?: EditPreview; result?: { ok: boolean; text: string; images?: string[] } }
-  | { kind: 'summary'; text: string }
+  | { kind: 'user'; text: string; turn: number; at?: number; images?: string[]; files?: string[] }
+  | { kind: 'text'; text: string; at?: number }
+  | { kind: 'thinking'; text: string; at?: number }
+  | { kind: 'tool'; id: string; name: string; input: unknown; approval: Approval; preview?: EditPreview; result?: { ok: boolean; text: string; images?: string[] }; at?: number }
+  | { kind: 'summary'; text: string; at?: number }
   | { kind: 'status'; text: string }
   /** A job this chat follows changed status while the chat was open (shown only, not sent to the model). */
   | { kind: 'job'; id: string; name: string | null; status: RunStatus | null; percent: number | null }
@@ -135,6 +137,29 @@ interface StoredSession extends Partial<ChatPrefs> {
   sourceTitle?: string;
   holds?: 'above' | 'below';
   forks?: ChatFork[];
+  lastError?: string;
+  lastErrorModel?: string | null;
+}
+
+/** Credit, quota and rejected-key failures, named for the model that hit them. */
+export function creditMessage(text: string, model = ''): string {
+  const raw = text.trim();
+  if (/is out of credits\.|API key was rejected\./.test(raw)) return raw;
+  const hay = `${model} ${raw}`.toLowerCase();
+  const who = /claude|opus|sonnet|haiku|anthropic/.test(hay) ? 'Claude'
+    : /\bgpt-|openai|\bo[1-9]\b/.test(hay) ? 'OpenAI'
+    : /gemini|gemma|google/.test(hay) ? 'Google'
+    : /grok|xai/.test(hay) ? 'xAI'
+    : /cursor|composer/.test(hay) ? 'Cursor'
+    : model || 'This model';
+  if (/usage limit for|usage limits will reset/i.test(raw)) return raw;
+  if (/out of credits?|credit balance|insufficient[_ ]quota|spending limit|quota exceeded|exceeded your current quota|resource_exhausted|billing|payment required|\b402\b|used all available credits/i.test(raw)) {
+    return `${who} is out of credits. Switch to another model, or add credits, then send again.`;
+  }
+  if (/api key has expired|invalid api key|incorrect api key|api key not valid|unauthorized|authentication/i.test(raw)) {
+    return `${who}'s API key was rejected. Update the key in .env, then restart SMART-E.`;
+  }
+  return raw;
 }
 
 let labToken = '';
@@ -214,32 +239,34 @@ export function toItems(session: StoredSession): ChatItem[] {
   const items: ChatItem[] = [];
   const tools = new Map<string, Extract<ChatItem, { kind: 'tool' }>>();
   let turn = 0;
-  for (const m of session.messages) {
+  session.messages.forEach((m, at) => {
     const files: string[] = [];
     const images: string[] = [];
     for (const b of m.content) {
       if (b.type === 'text') {
         const text = (b as { text: string }).text;
         if (m.role === 'user') {
-          if (text.startsWith(SUMMARY_PREFIX)) items.push({ kind: 'summary', text: text.replace(/^<conversation_summary>\n?|\n?<\/conversation_summary>$/g, '') });
+          if (text.startsWith(SUMMARY_PREFIX)) items.push({ kind: 'summary', text: text.replace(/^<conversation_summary>\n?|\n?<\/conversation_summary>$/g, ''), at });
           else if (text.startsWith('<attached_file')) files.push(/path="([^"]+)"/.exec(text)?.[1] ?? '?');
           else if (!HIDDEN_USER.test(text)) {
-            items.push({ kind: 'user', text, turn: turn++, ...(files.length ? { files: files.splice(0) } : {}), ...(images.length ? { images: images.splice(0) } : {}) });
+            items.push({ kind: 'user', text, turn: turn++, at, ...(files.length ? { files: files.splice(0) } : {}), ...(images.length ? { images: images.splice(0) } : {}) });
           }
         } else if (text.trim() && text !== COMPACT_ACK && text !== FORK_ACK) {
           const last = items[items.length - 1];
-          if (last?.kind === 'text') last.text += text;
-          else items.push({ kind: 'text', text });
+          if (last?.kind === 'text') {
+            last.text += text;
+            last.at = at;
+          } else items.push({ kind: 'text', text, at });
         }
       } else if (b.type === 'image' && m.role === 'user') {
         const s = (b as Extract<Block, { type: 'image' }>).source;
         images.push(`data:${s.media_type};base64,${s.data}`);
       } else if (b.type === 'thinking') {
         const t = (b as { thinking: string }).thinking;
-        if (t?.trim()) items.push({ kind: 'thinking', text: t });
+        if (t?.trim()) items.push({ kind: 'thinking', text: t, at });
       } else if (b.type === 'tool_use' || b.type === 'server_tool_use') {
         const u = b as { id: string; name: string; input: unknown };
-        const item: ChatItem = { kind: 'tool', id: u.id, name: u.name, input: u.input, approval: 'auto' };
+        const item: ChatItem = { kind: 'tool', id: u.id, name: u.name, input: u.input, approval: 'auto', at };
         tools.set(u.id, item);
         items.push(item);
       } else if (b.type === 'tool_result') {
@@ -256,7 +283,7 @@ export function toItems(session: StoredSession): ChatItem[] {
         if (item) item.result = serverResult(r);
       }
     }
-  }
+  });
   return items;
 }
 
@@ -305,7 +332,7 @@ function apply(items: ChatItem[], e: AgentEvent): ChatItem[] {
     case 'done':
       return e.note ? [...items, { kind: 'text', text: e.note }] : items;
     case 'error':
-      return [...items, { kind: 'error', text: e.message }];
+      return [...items, { kind: 'error', text: creditMessage(e.message) }];
     default:
       return items;
   }
@@ -334,9 +361,14 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   const [todos, setTodos] = useState<Todo[]>([]);
   const [loadedPrefs, setLoadedPrefs] = useState<Partial<ChatPrefs> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [lastError, setLastError] = useState<string | null>(null);
+  const [lastErrorModel, setLastErrorModel] = useState<string | null>(null);
   const [forkMeta, setForkMeta] = useState<{ archived: boolean; forkedFrom?: string; sourceTitle?: string; holds?: 'above' | 'below'; forks: ChatFork[] }>({ archived: false, forks: [] });
   const abort = useRef<AbortController | null>(null);
+  const resumeGen = useRef(0);
+  const resumeTimer = useRef(0);
   // The jobs this chat follows, with the status last shown for each, so a live change can be announced once.
   const watched = useRef(new Map<string, WatchedJob>());
   const setWatched = (jobs: WatchedJob[]) => {
@@ -365,13 +397,41 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
       holds: s.holds,
       forks: s.forks ?? [],
     });
+    setLastError(s.lastError ?? null);
+    setLastErrorModel(s.lastErrorModel ?? null);
     const { model, mode, web, autoRun } = s;
     const params = s.params ?? (s.effort ? { effort: s.effort } : undefined);
     setLoadedPrefs(Object.fromEntries(Object.entries({ model, mode, params, web, autoRun }).filter(([, v]) => v !== undefined)));
   }, []);
 
+  const resumeRunning = useCallback((id: string) => {
+    const gen = ++resumeGen.current;
+    setBusy(true);
+    const tick = async () => {
+      if (gen !== resumeGen.current) return;
+      try {
+        const s = await call<StoredSession>(`/sessions/${id}`);
+        if (gen !== resumeGen.current) return;
+        show(s);
+        if (s.running) {
+          resumeTimer.current = window.setTimeout(tick, 800);
+          return;
+        }
+      } catch (e) {
+        if (gen !== resumeGen.current) return;
+        setLoadError((e as Error).message);
+      }
+      setBusy(false);
+    };
+    resumeTimer.current = window.setTimeout(tick, 400);
+  }, [show]);
+
   const open = useCallback(async (id: string | null) => {
     abort.current?.abort();
+    resumeGen.current += 1;
+    window.clearTimeout(resumeTimer.current);
+    setBusy(false);
+    setReady(false);
     setSessionId(id);
     setItems([]);
     setUsage({});
@@ -379,21 +439,37 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setTodos([]);
     setForkMeta({ archived: false, forks: [] });
     setLoadError(null);
+    setLastError(null);
+    setLastErrorModel(null);
     watched.current = new Map();
     if (id) localStorage.setItem(SESSION_KEY, id);
     else localStorage.removeItem(SESSION_KEY);
-    if (!id) return;
+    if (!id) {
+      setReady(true);
+      return;
+    }
     try {
-      show(await call<StoredSession>(`/sessions/${id}`));
+      const s = await call<StoredSession>(`/sessions/${id}`);
+      show(s);
+      setReady(true);
+      if (s.running) resumeRunning(id);
     } catch (e) {
       if ((e as Error).message === 'no such session') open(null);
-      else setLoadError((e as Error).message);
+      else {
+        setLoadError((e as Error).message);
+        setReady(true);
+      }
     }
-  }, [show]);
+  }, [show, resumeRunning]);
 
   useEffect(() => {
     if (sessionId) open(sessionId);
-    return () => abort.current?.abort();
+    else setReady(true);
+    return () => {
+      abort.current?.abort();
+      resumeGen.current += 1;
+      window.clearTimeout(resumeTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -466,7 +542,11 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
       // Close the stream so the bridge ends the turn rather than keep it running unseen.
       ctrl.abort();
     } finally {
-      setBusy(false);
+      const still = !id || localStorage.getItem(SESSION_KEY) === id;
+      if (still && id) {
+        try { show(await call<StoredSession>(`/sessions/${id}`)); } catch { /* keep the streamed transcript */ }
+      }
+      if (still) setBusy(false);
       qc.invalidateQueries({ queryKey: ['agent', 'sessions'] });
     }
   }, [sessionId, qc]);
@@ -521,13 +601,13 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     }
   }, [sessionId, busy, show]);
 
-  /** Keep one side of this chat at a user message. The other side is saved as an archived chat. */
-  const fork = useCallback(async (turn: number, keep: 'above' | 'below') => {
+  /** Keep one side of this chat at a stored message. The other side is saved as an archived chat. */
+  const fork = useCallback(async (point: { turn?: number; at?: number }, keep: 'above' | 'below') => {
     if (!sessionId) throw new Error('no chat');
     if (busy) throw new Error('wait for the current answer to finish');
     const res = await call<{ session: StoredSession; archive: { id: string; title: string } }>(
       `/sessions/${sessionId}/fork`,
-      { method: 'POST', body: JSON.stringify({ turn, keep }) },
+      { method: 'POST', body: JSON.stringify({ ...point, keep }) },
     );
     show(res.session);
     qc.invalidateQueries({ queryKey: ['agent', 'sessions'] });
@@ -546,7 +626,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   }, [qc]);
 
   return {
-    sessionId, items, usage, context, todos, loadedPrefs, busy, loadError, open, send, steer, stop, decide, compact, fork, remove, rename, editTodos,
+    sessionId, items, usage, context, todos, loadedPrefs, busy, ready, loadError, lastError, lastErrorModel, open, send, steer, stop, decide, compact, fork, remove, rename, editTodos,
     archived: forkMeta.archived, forkedFrom: forkMeta.forkedFrom, sourceTitle: forkMeta.sourceTitle, holds: forkMeta.holds, forks: forkMeta.forks,
   };
 }

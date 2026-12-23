@@ -29,7 +29,7 @@ import { mountAuth } from './auth';
 // uncaughtException / unhandledRejection with no handler - and on
 // Node >=15 an unhandled rejection TERMINATES the process by default.
 // Docker's `restart: always` then bounced the container, whose
-// `npm start` re-runs `prestart` (npm install + tsc) before listening
+// `npm start` re-runs `prestart` (npm install + tsc + app build if needed) before listening
 // again - so a 1s blip became tens of seconds (or, on a network hiccup
 // during npm install, an indefinite) outage. That is the "dashboard
 // freezes / locks up during a demo" symptom.
@@ -348,7 +348,7 @@ export const createServer = (config): express.Application => {
       res.sendFile(index);
     } else {
       res.status(503).type('text/plain').send(
-        'The new app is not built yet. On the host: cd dashboard/app; npm install; npm run build');
+        'The dashboard app is not built. Restart the dashboard container so it can build dashboard/app.');
     }
   });
 

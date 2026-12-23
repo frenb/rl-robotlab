@@ -79,7 +79,8 @@ Add `-WhatIf` first to see what it would remove. In `rltest` it removes:
   rather than downloading base images and building them again.
   Use it when the test is not about the images phase.
 - the Startup shortcut and any pending RunOnce resume entry
-- `%USERPROFILE%\rl-robotlab`: code, `.env`, database, models, gyms
+- `%USERPROFILE%\rl-robotlab`: code, `.env`, database, models
+- `%LOCALAPPDATA%\Programs\rl-robotlab`: the Unity gym builds
 - `%LOCALAPPDATA%\rl-robotlab-install`: installer state, logs, report and
   the saved doctor choice
 - `%LOCALAPPDATA%\rl-robotlab`: doctor transcripts
@@ -186,9 +187,15 @@ Expected along the way on a clean account:
 - Docker Desktop opens for this account the first time: accept the licence,
   skip sign-in and the survey.
 - The image build takes 30-60 minutes; this account has no build cache.
-- It ends once the first TRAIN job is producing training steps and
-  TensorBoard (http://localhost:6006) shows scalars.
-- The first job runs on the v13 gym with that gym's reference spec: course
+- The `workspace` phase checks out the `third_party/open-beni` and
+  `third_party/microduck_rl` submodules from GitHub (the staged bundle
+  carries none), so their pinned commits must be pushed.
+- `workers` brings jetracer_mujoco, g1, openduck and microduck online on the
+  dashboard. The Unity phases (`unity`, `demos`, `clients`, `autostart`) only
+  run with `-Unity`.
+- It ends once the first TRAIN job, on jetracer_mujoco's default task,
+  shows training curves on the dashboard (http://localhost/app/runs).
+- With `-Unity` the first job runs on the v13 gym with that gym's reference spec: course
   `donut_no_hint`, reward design `Goal-count speed (v4, TIME_COST 0.0073)`, experiment
   design `AWAC + BC + reward_scale1 (no curriculum)`. The design runs 5,000
   BC pretraining steps on the donut demos before SAC starts.

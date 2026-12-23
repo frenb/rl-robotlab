@@ -17,6 +17,21 @@ export interface Robot {
   course_label: string | null;
   job_types: string[];
   supports: Record<string, boolean>;
+  /** Host port of the worker's on-demand viser view; null when the robot has none. */
+  live_view_port: number | null;
+}
+
+/** The robot's live 3D view: the run it was asked for and what its worker is showing. */
+export interface LiveView {
+  robot: string;
+  port: number | null;
+  job_id: string | null;
+  showing: string | null;
+  status: 'stopped' | 'starting' | 'waiting' | 'ready' | 'failed';
+  checkpoint: string | null;
+  error: string | null;
+  requested_at: string | null;
+  updated_at: string | null;
 }
 
 export type RunAction = 'pause' | 'resume' | 'cancel' | 'restart' | 'mark_done';
@@ -47,6 +62,7 @@ export interface Run {
   curriculum_stage_name: string | null;
   mean_reward: number | null;
   mean_episode_length: number | null;
+  train_fall_rate?: number | null;
   error: string | null;
   curriculum_run_id: string | null;
   cloned_from: string | null;
@@ -914,6 +930,13 @@ const classicPost = <T,>(path: string, body: unknown) => classic<T>('POST', path
 export const api = {
   session: () => get<Session>('/session'),
   robots: () => get<{ robots: Robot[] }>('/robots').then((r) => r.robots),
+  gymCollection: (q: { robot?: string; task?: string; status?: string; q?: string } = {}) =>
+    get<GymCollection>('/gym-collection', q),
+  gymCovers: (id: string) =>
+    get<{ images: string[]; clips: HangarClip[]; cover: GymCover | null }>(`/gym-collection/${encodeURIComponent(id)}/covers`),
+  pinGymCover: (id: string, choice: GymCoverChoice) =>
+    request<{ cover: GymCover }>('PUT', `/api/v1/gym-collection/${encodeURIComponent(id)}/cover`, undefined, choice),
+  unpinGymCover: (id: string) => request<{ ok: true }>('DELETE', `/api/v1/gym-collection/${encodeURIComponent(id)}/cover`),
   hangar: () => get<{ robots: HangarRobot[] }>('/hangar').then((r) => r.robots),
   hangarClips: (robot: string) =>
     get<{ clips: HangarClip[]; pinned: { run_id: string; iteration: number | null } | null }>(`/hangar/${encodeURIComponent(robot)}/clips`),
@@ -1022,6 +1045,9 @@ export const api = {
   compare: (runs: string[], models: string[]) =>
     get<CompareData>('/compare', { runs: runs.join(','), models: models.join(',') }),
   media: (id: string) => get<RunMedia>(`/runs/${id}/media`),
+  liveView: (robot: string) => get<LiveView>(`/live-view/${robot}`),
+  /** Ask the robot's worker to show `jobId`; renew while watching, it stops ~90 s after the last ask. */
+  watchLive: (robot: string, jobId: string) => post<LiveView>(`/live-view/${robot}`, { job_id: jobId }),
   logs: (id: string, offset?: number) => get<LogChunk>(`/runs/${id}/logs`, { offset }),
   models: (q: ModelQuery) =>
     get<ModelPage>('/models', {
@@ -1139,6 +1165,28 @@ export interface SkillDetail extends SkillSummary {
   cases: BenchCaseSummary[];
 }
 
+export interface GymCollectionTask { id: string; label: string; description: string }
+export interface GymCollectionItem {
+  id: string; name: string; task: string; robots: string[];
+  status: 'runnable' | 'listed'; environment: string; objective: string;
+  source: string | null; license: string | null; contributor: string | null;
+  catalog_id: string | null; gym_id: string | null; task_id: string | null;
+  skill: string | null; terrain: string | null; images: string[];
+  /** What the card shows: picked by hand (PUT /gym-collection/:id/cover), else the first still. */
+  cover: GymCover | null;
+}
+/** A catalog still (kind image) or a clip of a training run on the gym (kind clip). */
+export interface GymCover {
+  kind: 'image' | 'clip'; url: string; gif_url: string | null;
+  run_id: string | null; iteration: number | null; pinned: boolean;
+}
+export type GymCoverChoice = { image: string } | { run_id: string; iteration: number | null };
+export interface GymCollection {
+  updated: string | null; notes: string; tasks: GymCollectionTask[];
+  total: number; runnable: number; listed: number;
+  groups: { id: string; label: string; description: string; gyms: GymCollectionItem[] }[];
+}
+
 export const skillsApi = {
   list: () => get<{ skills: SkillSummary[]; sync_ok: boolean; issues: string[] }>('/skills'),
   get: (name: string) => get<{ skill: SkillDetail }>(`/skills/${encodeURIComponent(name)}`).then((r) => r.skill),
@@ -1189,6 +1237,8 @@ export const keys = {
   skills: ['lab', 'skills'] as const,
   skill: (name: string) => ['lab', 'skill', name] as const,
   robots: ['robots'] as const,
+  gymCollection: (q: object) => ['gym-collection', q] as const,
+  gymCovers: (id: string) => ['gym-collection', 'covers', id] as const,
   hangar: ['hangar'] as const,
   hangarClips: (robot: string) => ['hangar', 'clips', robot] as const,
   runs: (q: RunQuery) => ['runs', q] as const,
@@ -1199,6 +1249,7 @@ export const keys = {
   compare: (runs: string[], models: string[]) => ['compare', runs, models] as const,
   allMetrics: (id: string) => ['metrics', id] as const,
   media: (id: string) => ['media', id] as const,
+  liveView: (robot: string) => ['live-view', robot] as const,
   queue: ['queue'] as const,
   launchOptions: (robot: string) => ['launch-options', robot] as const,
   models: (q: ModelQuery) => ['models', q] as const,

@@ -30,6 +30,14 @@ from specs import spec as reward_spec  # noqa: E402
 DESIGN_FIELDS = ("reward_design_id", "reward_design_name", "reward_design_version", "reward_design_code")
 EXPERIMENT_FIELDS = ("experiment_design_id", "experiment_design_name", "experiment_design_version",
                      "experiment_design_fields")
+# One doc per robot: the dashboard sets job_id / requested_at, the worker and
+# mjlab_core/live_view.py report showing / status / checkpoint / error.
+LIVE_VIEWS = "live_views"
+# The dashboard renews requested_at every 30 s while its Live view is open.
+LIVE_VIEW_TTL_S = 90
+LIVE_VIEW_RETRY_S = 60
+LIVE_VIEW_PORT = 8080
+LIVE_VIEW_SCRIPT = pathlib.Path(__file__).resolve().parent / "live_view.py"
 
 
 def now():
@@ -569,6 +577,10 @@ class MjlabWorker:
         offset = core_launch.iteration_offset(job)
         total = core_launch.positive_int(job, "max_iterations", lcfg.defaults)
         attempt = len(run_dirs)
+        # A restarted job forgets its run dirs, but they stay on disk; reusing a name
+        # makes find_run_dir pick the old dir before the new one exists.
+        while self.find_run_dir(core_launch.run_name(job, attempt)) is not None:
+            attempt += 1
         design = self.job_reward_design(job, resume)
         design_file = None
         if design:
@@ -592,14 +604,19 @@ class MjlabWorker:
             log.write(f"[{self.cfg.tag}] resuming from {latest[1]} (iteration {latest[0]})\n")
 
         state = {"run_dir": None, "checkpoint": latest, "last_write": 0.0, "progress": {},
-                 "videos": None, "clipper": None}
+                 "videos": None, "clipper": None, "scalars": None}
         name = core_launch.run_name(job, attempt)
         render_env = {**(core_launch.design_env(lcfg, experiment_design_file=experiment_file, train=False)
                          if experiment_file else {}),
                       **stage_settings.env_for(job)}
 
+        train_falls = core_launch.TrainFallRate()
+
         def on_line(line):
-            state["progress"].update(core_launch.parse_progress(line))
+            parsed = core_launch.parse_progress(line)
+            train_falls.feed(parsed)
+            parsed.pop("termination", None)
+            state["progress"].update(parsed)
 
         def on_tick():
             if time.time() - state["last_write"] < self.cfg.progress_write_s:
@@ -622,6 +639,14 @@ class MjlabWorker:
                 fields["mean_reward"] = progress["mean_reward"]
             if "mean_episode_length" in progress:
                 fields["mean_episode_length"] = progress["mean_episode_length"]
+            fall_rate = train_falls.value()
+            if fall_rate is not None:
+                fields["train_fall_rate"] = round(fall_rate, 4)
+            if state["run_dir"] is not None:
+                # Train/fall_rate chart on the Metrics tab, one point per iteration.
+                if state["scalars"] is None:
+                    state["scalars"] = core_launch.ScalarLog(state["run_dir"])
+                state["scalars"].add("Train/fall_rate", train_falls.drain())
             newest = core_launch.latest_checkpoint(run_dirs)
             if newest and newest != state["checkpoint"]:
                 state["checkpoint"] = newest
@@ -643,6 +668,8 @@ class MjlabWorker:
                 state["clipper"] = None
             state["last_write"] = 0.0
             on_tick()
+            if state["scalars"] is not None:
+                state["scalars"].close()
             if outcome == "pause":
                 newest = core_launch.latest_checkpoint(run_dirs)
                 step = newest[0] if newest else 0
@@ -916,10 +943,102 @@ class MjlabWorker:
                 log(f"reward test loop: {exc}")
                 self.stopping.wait(self.cfg.poll_s)
 
+    def live_view_enabled(self):
+        try:
+            import robots_registry
+            manifest = robots_registry.get_robot(self.cfg.robot) or {}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[{self.cfg.tag}] live view off: manifest unreadable ({exc})", flush=True)
+            return False
+        return bool((manifest.get("supports") or {}).get("live_view") and manifest.get("live_view_port"))
+
+    def wanted_live_view(self):
+        """The run the dashboard's Live view is open on, or None once it stops renewing."""
+        doc = self.db[LIVE_VIEWS].find_one({"_id": self.cfg.robot}) or {}
+        at = doc.get("requested_at")
+        if not doc.get("job_id") or not isinstance(at, datetime.datetime):
+            return None
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=datetime.timezone.utc)
+        return str(doc["job_id"]) if (now() - at).total_seconds() < LIVE_VIEW_TTL_S else None
+
+    def start_live_view(self, job_id):
+        job = self.db.jobs.find_one({"_id": _maybe_object_id(job_id)}) or self.db.jobs.find_one({"_id": job_id})
+        if not job or job.get("robot") != self.cfg.robot:
+            raise core_launch.JobSpecError(f"no {self.cfg.robot} run {job_id}")
+        lcfg = self.cfg.launch_cfg
+        extra_env = stage_settings.env_for(job)
+        if job.get("experiment_design_fields"):
+            path = self.write_experiment_design(f"live_view_{self.cfg.robot}",
+                                                {k: job.get(k) for k in EXPERIMENT_FIELDS})
+            extra_env.update(core_launch.design_env(lcfg, experiment_design_file=path, train=False))
+        argv = [sys.executable, "-u", str(LIVE_VIEW_SCRIPT), "--robot", self.cfg.robot, "--job-id", str(job["_id"]),
+                "--task", core_launch.mjlab_task_id(job, lcfg), "--run-dirs-field", self.cfg.run_dirs_field,
+                "--port", str(LIVE_VIEW_PORT), "--register", *self.cfg.register_modules]
+        self.cfg.job_log_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.cfg.job_log_dir / "live_view.log", "a") as out:
+            out.write(f"$ {' '.join(argv)}\n")
+            out.flush()
+            return subprocess.Popen(argv, cwd=self.cfg.workdir, env={**os.environ, **extra_env},
+                                    stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+
+    def live_view_log_tail(self, chars=1500):
+        try:
+            return (self.cfg.job_log_dir / "live_view.log").read_text(errors="replace")[-chars:]
+        except OSError:
+            return ""
+
+    def live_view_loop(self):
+        """Keep one viewer process on the run the dashboard's Live view asks for, and none otherwise."""
+        say = lambda line: print(f"[{self.cfg.tag}] live view: {line}", flush=True)  # noqa: E731
+
+        def report(**fields):
+            self.db[LIVE_VIEWS].update_one({"_id": self.cfg.robot}, {"$set": {**fields, "updated_at": now()}},
+                                           upsert=True)
+
+        # A viewer left by a previous worker would hold the port.
+        try:
+            subprocess.run(["pkill", "-f", str(LIVE_VIEW_SCRIPT)], check=False)
+        except OSError as exc:
+            say(f"stale viewer cleanup skipped: {exc}")
+        proc, showing, failed = None, None, {}
+        while not self.stopping.is_set():
+            wanted = None
+            try:
+                wanted = self.wanted_live_view()
+                if proc is not None and proc.poll() is not None:
+                    say(f"exited {proc.returncode} on run {showing}")
+                    report(status="failed", error=self.live_view_log_tail())
+                    failed = {"job": showing, "until": time.time() + LIVE_VIEW_RETRY_S}
+                    proc, showing = None, None
+                if proc is not None and wanted != showing:
+                    say(f"stopping on run {showing}")
+                    self.stop_process(proc)
+                    proc, showing = None, None
+                    report(status="stopped", showing=None, checkpoint=None)
+                retry_later = failed.get("job") == wanted and time.time() < failed.get("until", 0)
+                if wanted and proc is None and not retry_later:
+                    report(status="starting", showing=wanted, checkpoint=None, error=None)
+                    proc, showing = self.start_live_view(wanted), wanted
+                    say(f"started on run {wanted}")
+            except Exception as exc:  # noqa: BLE001
+                say(str(exc))
+                if proc is None and wanted:
+                    failed = {"job": wanted, "until": time.time() + LIVE_VIEW_RETRY_S}
+                    try:
+                        report(status="failed", showing=wanted, error=str(exc)[:2000])
+                    except Exception:  # noqa: BLE001
+                        pass
+            self.stopping.wait(self.cfg.poll_s)
+        if proc is not None and proc.poll() is None:
+            self.stop_process(proc)
+
     def run_forever(self):
         signal.signal(signal.SIGTERM, lambda *_: self.stopping.set())
         job_queue.start_heartbeat(self.db, self.cfg.robot)
         threading.Thread(target=self.reward_test_loop, name="reward-tests", daemon=True).start()
+        if self.live_view_enabled():
+            threading.Thread(target=self.live_view_loop, name="live-view", daemon=True).start()
         self.sync_gyms()
         print(f"[{self.cfg.tag}] polling for {self.cfg.robot} jobs", flush=True)
         waiting_reason = None

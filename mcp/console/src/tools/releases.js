@@ -3,119 +3,20 @@
 // holding one <Folder>/ directory with the player .exe at its top.
 // Also rebuilds a Unity project and mirrors it over an existing UnityBinary
 // folder so a paused car job can resume on the fixed build with no gym change.
+// The builds, Unity and gh live on the Windows desktop, so the work itself is
+// runner tasks (scripts/runner/tasks/gyms.mjs); this checks jobs and gyms around it.
 
 import { z } from 'zod';
-import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import yazl from 'yazl';
 import { list, post } from '../api.js';
-import { powershell, SCRIPTS } from '../docker.js';
+import { hostTask } from '../runner.js';
 import { defineTool, confirmArg, isDuck, requireConfirm } from '../util.js';
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const GITHUB_REPO = process.env.ROBORACER_GITHUB_REPO || 'frenb/rl-robotlab';
-const UNITY_BINARY_DIR = process.env.ROBORACER_UNITY_BINARY_DIR || path.join(REPO_ROOT, '..', 'UnityBinary');
-const UNITY_BUILDS_DIR = path.join(REPO_ROOT, 'unity', 'Builds');
-const RELEASE_DIR = path.join(UNITY_BUILDS_DIR, 'release');
-const GYM_EXE = 'robotaxi gym level 1.exe';
-const RESERVED_BUILD_NAMES = new Set(['latest', 'instances', 'release']);
 const INSTALLER_GYM_LISTS = 'scripts/install/Install.ps1 ($Gyms), seed/seed.json (gyms) and install.md (gym download step)';
-const UNITY_PROJECTS = new Set(['unity', 'unity6.6']);
+const RESERVED_BUILD_NAMES = new Set(['latest', 'instances', 'release']);
 
-const assetName = (build) => `roboracer-gym-${build}.zip`;
-const downloadUrl = (tag, name) => `https://github.com/${GITHUB_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
-
-function gh(args, { timeoutMs = 120000 } = {}) {
-  return new Promise((resolve, reject) => {
-    execFile('gh', args, { maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
-      if (err) {
-        const msg = (stderr || err.message || '').trim();
-        reject(new Error(err.code === 'ENOENT' ? 'GitHub CLI (gh) is not installed or not on PATH' : `gh ${args[0]} ${args[1] || ''}: ${msg}`));
-        return;
-      }
-      resolve(stdout);
-    });
-  });
-}
-
-async function releaseView(tag) {
-  try {
-    return JSON.parse(await gh(['release', 'view', tag, '-R', GITHUB_REPO, '--json',
-      'tagName,name,url,isDraft,isPrerelease,publishedAt,assets']));
-  } catch (e) {
-    if (/not found|release not found/i.test(e.message)) return null;
-    throw e;
-  }
-}
-
-function dirSize(dir) {
-  let total = 0;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    total += e.isDirectory() ? dirSize(p) : fs.statSync(p).size;
-  }
-  return total;
-}
-
-/** Gym build folders (those with the player .exe at their top level). */
-function gymBuilds() {
-  const out = [];
-  const scan = (root, source) => {
-    if (!fs.existsSync(root)) return;
-    for (const e of fs.readdirSync(root, { withFileTypes: true })) {
-      if (!e.isDirectory() || (source === 'unity/Builds' && RESERVED_BUILD_NAMES.has(e.name))) continue;
-      const dir = path.join(root, e.name);
-      const exe = path.join(dir, GYM_EXE);
-      if (!fs.existsSync(exe)) continue;
-      out.push({ name: e.name, source, path: dir, exe, built_at: fs.statSync(exe).mtime.toISOString() });
-    }
-  };
-  scan(UNITY_BINARY_DIR, 'UnityBinary');
-  scan(UNITY_BUILDS_DIR, 'unity/Builds');
-  return out.sort((a, b) => b.built_at.localeCompare(a.built_at));
-}
-
-/** Folder that holds the player .exe for a gym path / UnityBinary name / gym id. */
-export async function resolveReplaceTarget(replace) {
-  const raw = String(replace || '').trim();
-  if (!raw) throw new Error('replace is required: UnityBinary folder name, gym folder path, or gym id');
-
-  const asPath = path.resolve(raw);
-  if (fs.existsSync(path.join(asPath, GYM_EXE))) {
-    return { path: asPath, exe: path.join(asPath, GYM_EXE), source: 'path' };
-  }
-  if (fs.existsSync(asPath) && asPath.toLowerCase().endsWith('.exe')) {
-    const dir = path.dirname(asPath);
-    return { path: dir, exe: asPath, source: 'exe' };
-  }
-  const underBinary = path.join(UNITY_BINARY_DIR, raw);
-  if (fs.existsSync(path.join(underBinary, GYM_EXE))) {
-    return { path: underBinary, exe: path.join(underBinary, GYM_EXE), source: 'UnityBinary' };
-  }
-
-  const gyms = await list('/get_gyms');
-  const gym = gyms.find((g) => String(g._id) === raw || String(g._id).endsWith(raw) || g.name === raw);
-  if (gym && gym.file_path) {
-    const exe = path.resolve(String(gym.file_path));
-    const dir = fs.existsSync(exe) && exe.toLowerCase().endsWith('.exe') ? path.dirname(exe) : exe;
-    if (fs.existsSync(path.join(dir, GYM_EXE)) || fs.existsSync(exe)) {
-      return {
-        path: dir,
-        exe: fs.existsSync(path.join(dir, GYM_EXE)) ? path.join(dir, GYM_EXE) : exe,
-        source: `gym:${gym._id}`,
-        gym_id: String(gym._id),
-        gym_name: gym.name || null,
-      };
-    }
-  }
-  throw new Error(
-    `no gym folder for replace=${JSON.stringify(raw)}; pass a UnityBinary name, a path containing `
-    + `"${GYM_EXE}", or a gym id/name from list_gyms`,
-  );
-}
+/** Windows paths compared the way Windows does, on any platform. */
+const samePath = (a, b) => String(a || '').replace(/\//g, '\\').toLowerCase() === String(b || '').replace(/\//g, '\\').toLowerCase();
 
 async function activeCarJobs() {
   return (await list('/get_jobs'))
@@ -129,143 +30,20 @@ async function activeCarJobs() {
     }));
 }
 
-/** Close Unity Editor processes that have this project open; wait for the lockfile. */
-async function closeUnityEditor(projectDir, { wait_s = 60 } = {}) {
-  const script = `
-$ErrorActionPreference = 'Continue'
-$project = ${JSON.stringify(projectDir)}
-$closed = @()
-Get-CimInstance Win32_Process -Filter "Name = 'Unity.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
-  if ($_.CommandLine -and ($_.CommandLine -like ("*{0}*" -f $project))) {
-    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
-    $closed += $_.ProcessId
-  }
-}
-$lock = Join-Path $project 'Temp\\UnityLockfile'
-$deadline = (Get-Date).AddSeconds(${Number(wait_s)})
-while ((Test-Path -LiteralPath $lock) -and (Get-Date) -lt $deadline) {
-  try {
-    $fs = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
-    $fs.Dispose()
-    break
-  } catch { Start-Sleep -Milliseconds 400 }
-}
-$locked = $false
-if (Test-Path -LiteralPath $lock) {
-  try {
-    $fs = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None')
-    $fs.Dispose()
-  } catch { $locked = $true }
-}
-ConvertTo-Json -Compress -InputObject @{ closed_pids = $closed; lock_held = $locked }
-`;
-  const out = await powershell(['-Command', script], { timeoutMs: (wait_s + 30) * 1000 });
-  const line = out.trim().split(/\r?\n/).filter(Boolean).pop() || '{}';
-  let parsed;
-  try { parsed = JSON.parse(line); } catch { parsed = { closed_pids: [], lock_held: false, raw: line }; }
-  if (parsed.lock_held) {
-    throw new Error(`Unity editor still holds ${path.join(projectDir, 'Temp', 'UnityLockfile')}; close it by hand and retry`);
-  }
-  return parsed;
-}
-
-function resolveBuild(ref) {
-  if (ref && fs.existsSync(path.join(ref, GYM_EXE))) {
-    const dir = path.resolve(ref);
-    return { name: path.basename(dir), path: dir, exe: path.join(dir, GYM_EXE) };
-  }
-  const builds = gymBuilds();
-  if (!builds.length) throw new Error(`no gym builds found under ${UNITY_BINARY_DIR} or ${UNITY_BUILDS_DIR}`);
-  if (!ref) return builds[0];
-  const hit = builds.find((b) => b.name === ref) || builds.find((b) => b.name.toLowerCase() === String(ref).toLowerCase());
-  if (!hit) throw new Error(`no gym build named "${ref}". Builds: ${builds.map((b) => b.name).join(', ')}`);
-  return hit;
-}
-
-function shipFiles(dir) {
-  const files = [];
-  const walk = (d, rel) => {
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isDirectory()) {
-        if (!e.name.endsWith('_DoNotShip')) walk(path.join(d, e.name), r);
-      } else if (e.name !== 'Player.log') {
-        files.push({ abs: path.join(d, e.name), rel: r });
-      }
-    }
-  };
-  walk(dir, '');
-  return files;
-}
-
-function sha256File(file) {
-  return new Promise((resolve, reject) => {
-    const h = createHash('sha256');
-    fs.createReadStream(file).on('data', (c) => h.update(c)).on('error', reject).on('end', () => resolve(h.digest('hex')));
-  });
-}
-
-async function packageBuild(build, overwrite) {
-  fs.mkdirSync(RELEASE_DIR, { recursive: true });
-  const zipPath = path.join(RELEASE_DIR, assetName(build.name));
-  const shaPath = `${zipPath}.sha256`;
-  if (fs.existsSync(zipPath) && fs.existsSync(shaPath) && !overwrite) {
-    const sha = fs.readFileSync(shaPath, 'utf8').trim().split(/\s+/)[0];
-    return { zip: zipPath, sha256_file: shaPath, sha256: sha, size_mb: +(fs.statSync(zipPath).size / 1048576).toFixed(1), reused_existing: true };
-  }
-  const files = shipFiles(build.path);
-  const zip = new yazl.ZipFile();
-  for (const f of files) zip.addFile(f.abs, `${build.name}/${f.rel}`, { compress: true });
-  await new Promise((resolve, reject) => {
-    const out = fs.createWriteStream(zipPath);
-    zip.outputStream.pipe(out).on('close', resolve).on('error', reject);
-    zip.end();
-  });
-  const sha = await sha256File(zipPath);
-  fs.writeFileSync(shaPath, `${sha}  ${path.basename(zipPath)}\n`, 'ascii');
-  return { zip: zipPath, sha256_file: shaPath, sha256: sha, files: files.length, size_mb: +(fs.statSync(zipPath).size / 1048576).toFixed(1) };
-}
-
-async function verifyDownload(tag, name, expected) {
-  const res = await fetch(downloadUrl(tag, name), { redirect: 'follow' });
-  if (!res.ok) return { ok: false, error: `download HTTP ${res.status}` };
-  const h = createHash('sha256');
-  for await (const chunk of res.body) h.update(chunk);
-  const got = h.digest('hex');
-  return { ok: got === expected, sha256: got };
-}
-
 export function register(server) {
   defineTool(server, 'list_releases', {
     title: 'List GitHub releases',
     description: `Releases of ${GITHUB_REPO} with their files, e.g. the gym and demo zips the installer downloads.`,
     readOnly: true,
     input: { limit: z.number().int().min(1).max(30).optional().describe('Default 10.') },
-  }, async ({ limit = 10 }) => {
-    const rels = JSON.parse(await gh(['release', 'list', '-R', GITHUB_REPO, '--limit', String(limit), '--json',
-      'tagName,name,isLatest,isDraft,isPrerelease,publishedAt']));
-    const out = [];
-    for (const r of rels) {
-      const v = await releaseView(r.tagName);
-      out.push({
-        ...r,
-        url: v && v.url,
-        assets: (v ? v.assets : []).map((a) => ({ name: a.name, size_mb: +(a.size / 1048576).toFixed(1), downloads: a.downloadCount })),
-      });
-    }
-    return out;
-  });
+  }, ({ limit = 10 }) => hostTask('release.list', { limit }, { timeoutS: 300 }));
 
   defineTool(server, 'list_gym_builds', {
     title: 'List gym builds',
-    description: `Unity gym builds on this machine (${UNITY_BINARY_DIR} and unity/Builds), newest first, and whether each is `
+    description: 'Unity gym builds on the Windows machine (UnityBinary and unity/Builds), newest first, and whether each is '
       + 'already packaged in unity/Builds/release.',
     readOnly: true,
-  }, async () => gymBuilds().map((b) => ({
-    ...b,
-    size_mb: +(dirSize(b.path) / 1048576).toFixed(0),
-    packaged_zip: fs.existsSync(path.join(RELEASE_DIR, assetName(b.name))) ? path.join(RELEASE_DIR, assetName(b.name)) : null,
-  })));
+  }, () => hostTask('gym.list_builds', {}, { timeoutS: 300 }));
 
   defineTool(server, 'package_gym', {
     title: 'Package gym build',
@@ -275,10 +53,7 @@ export function register(server) {
       build: z.string().optional().describe('Build folder name (list_gym_builds) or a path. Default: the newest build.'),
       overwrite: z.boolean().optional().describe('Rebuild the zip even if one exists. Default false (reuse it).'),
     },
-  }, async ({ build, overwrite }) => {
-    const b = resolveBuild(build);
-    return { build: b.name, source: b.path, ...(await packageBuild(b, overwrite)) };
-  });
+  }, ({ build, overwrite }) => hostTask('gym.package', { build, overwrite }, { timeoutS: 1800 }));
 
   defineTool(server, 'add_gym_to_release', {
     title: 'Add gym to release',
@@ -301,55 +76,16 @@ export function register(server) {
       gym_name: z.string().optional().describe('Gyms tab name. Default: the build name.'),
       gym_description: z.string().optional(),
     },
-  }, async (a) => {
-    const tag = a.tag || 'v0.1';
-    const b = resolveBuild(a.build);
-    let release = await releaseView(tag);
-    if (!release && !a.create_release) {
-      throw new Error(`release ${tag} does not exist in ${GITHUB_REPO}; pass create_release: true to create it`);
-    }
-    if (release && a.create_release) {
-      throw new Error(`release ${tag} already exists; omit create_release to add the gym to it`);
-    }
-    const name = assetName(b.name);
-    if (release && !a.replace) {
-      const clash = release.assets.filter((x) => x.name === name || x.name === `${name}.sha256`).map((x) => x.name);
-      if (clash.length) throw new Error(`release ${tag} already has ${clash.join(' and ')}; pass replace: true to overwrite`);
-    }
-
-    const pkg = await packageBuild(b, a.repackage);
-    const uploadTimeout = 60 * 60 * 1000;
-    if (release) {
-      await gh(['release', 'upload', tag, pkg.zip, pkg.sha256_file, '-R', GITHUB_REPO, ...(a.replace ? ['--clobber'] : [])], { timeoutMs: uploadTimeout });
-    } else {
-      await gh(['release', 'create', tag, pkg.zip, pkg.sha256_file, '-R', GITHUB_REPO,
-        '--title', a.title || tag, '--notes', a.notes || `Unity gym ${b.name}`,
-        ...(a.prerelease ? ['--prerelease'] : []),
-        ...(a.make_latest === false ? ['--latest=false'] : [])], { timeoutMs: uploadTimeout });
-    }
-    release = await releaseView(tag);
-
-    const result = {
-      release: release && release.url,
-      tag,
-      created_release: !!a.create_release,
-      build: b.name,
-      package: pkg,
-      urls: [downloadUrl(tag, name), downloadUrl(tag, `${name}.sha256`)],
-    };
-    if (a.verify !== false) {
-      result.verify = release && release.isDraft
-        ? { skipped: 'draft releases are not publicly downloadable' }
-        : await verifyDownload(tag, name, pkg.sha256);
-    }
-    if (a.register_gym) {
+  }, async ({ register_gym, gym_name, gym_description, ...a }) => {
+    const result = await hostTask('release.add_gym', a, { timeoutS: 2 * 3600 });
+    if (register_gym) {
       const gyms = await list('/get_gyms');
-      const existing = gyms.find((g) => path.resolve(String(g.file_path || '')).toLowerCase() === b.exe.toLowerCase());
+      const existing = gyms.find((g) => samePath(g.file_path, result.exe));
       if (existing) {
         result.gym = { skipped: `gym ${existing._id} (${existing.name}) already points at this build` };
       } else {
-        const res = await post('/add_gym', { name: a.gym_name || b.name, file_path: b.exe, description: a.gym_description || '' });
-        result.gym = { created: String(res.insertedId), name: a.gym_name || b.name, file_path: b.exe };
+        const res = await post('/add_gym', { name: gym_name || result.build, file_path: result.exe, description: gym_description || '' });
+        result.gym = { created: String(res.insertedId), name: gym_name || result.build, file_path: result.exe };
       }
     }
     result.installer_note = `New installs only download gyms named in ${INSTALLER_GYM_LISTS}; add this one there to ship it.`;
@@ -393,20 +129,9 @@ export function register(server) {
     require_paused = true,
     timeout_minutes = 60,
   }) => {
-    if (!UNITY_PROJECTS.has(unity_project)) {
-      throw new Error(`unity_project must be unity or unity6.6, got ${unity_project}`);
-    }
-    if (RESERVED_BUILD_NAMES.has(name) || /[<>:"|?*]/.test(name) || name.includes('..') || name.includes('/') || name.includes('\\')) {
+    if (RESERVED_BUILD_NAMES.has(name) || /[<>:"|?*]/.test(name) || name.includes('..') || /[\\/]/.test(name)) {
       throw new Error(`unsafe or reserved build name ${JSON.stringify(name)}`);
     }
-
-    const projectDir = path.join(REPO_ROOT, unity_project);
-    if (!fs.existsSync(path.join(projectDir, 'ProjectSettings', 'ProjectVersion.txt'))) {
-      throw new Error(`Unity project not found at ${projectDir}`);
-    }
-    const target = await resolveReplaceTarget(replace);
-    const outDir = path.join(projectDir, 'Builds', name);
-    const steps = [];
     const jobs = await activeCarJobs();
     const blocking = jobs.filter((j) => j.status === 'IN_PROGRESS');
     if (require_paused !== false && blocking.length) {
@@ -415,54 +140,20 @@ export function register(server) {
         + '(update_jobs action pause), wait until pause finishes, then retry — or pass require_paused: false',
       );
     }
-
-    if (close_editor !== false) {
-      const closed = await closeUnityEditor(projectDir);
-      steps.push(closed.closed_pids?.length
-        ? `closed Unity editor pid(s) ${closed.closed_pids.join(', ')}`
-        : 'Unity editor was not open for this project');
-    }
-
-    if (fs.existsSync(outDir)) {
-      if (!overwrite_build) {
-        throw new Error(`${unity_project}/Builds/${name} already exists; pass overwrite_build: true to delete it, or pick another name`);
-      }
-      fs.rmSync(outDir, { recursive: true, force: true });
-      steps.push(`removed existing ${unity_project}/Builds/${name}`);
-    }
-
-    const buildScript = path.join(SCRIPTS, 'Build-UnityClient.ps1');
-    const buildOut = await powershell(
-      ['-File', buildScript, '-UnityProject', unity_project, '-Name', name, '-TimeoutMinutes', String(timeout_minutes)],
-      { timeoutMs: (timeout_minutes + 5) * 60 * 1000 },
-    );
-    const exe = path.join(outDir, GYM_EXE);
-    if (!fs.existsSync(exe)) {
-      throw new Error(`build finished but ${exe} is missing; see ${path.join(projectDir, 'Builds', `${name}.build.log`)}`);
-    }
-    steps.push(`built ${unity_project}/Builds/${name}`);
-
-    // robocopy /MIR: exit codes 0-7 are success (bit flags for copied/extra/mismatched files).
-    const mirror = await powershell(
-      ['-Command',
-        `$src = ${JSON.stringify(outDir)}; $dst = ${JSON.stringify(target.path)}; `
-        + 'robocopy $src $dst /MIR /NFL /NDL /NJH /NJS /nc /ns /np; '
-        + '$code = $LASTEXITCODE; if ($code -ge 8) { exit $code } else { exit 0 }'],
-      { timeoutMs: 30 * 60 * 1000, okCodes: [0] },
-    );
-    if (!fs.existsSync(target.exe) && !fs.existsSync(path.join(target.path, GYM_EXE))) {
-      throw new Error(`robocopy finished but ${GYM_EXE} is missing under ${target.path}`);
-    }
-    steps.push(`mirrored into ${target.path}`);
-
-    return {
-      steps,
+    const raw = String(replace).trim();
+    const gym = (await list('/get_gyms')).find((g) => String(g._id) === raw || String(g._id).endsWith(raw) || g.name === raw);
+    const out = await hostTask('gym.rebuild', {
+      name,
+      replace: raw,
+      gym: gym ? { id: String(gym._id), name: gym.name || null, file_path: gym.file_path || null } : null,
       unity_project,
-      build: { name, path: outDir, exe },
-      replaced: target,
+      close_editor,
+      overwrite_build,
+      timeout_minutes,
+    }, { timeoutS: (timeout_minutes + 40) * 60 });
+    return {
+      ...out,
       active_car_jobs: jobs,
-      build_output: String(buildOut).replace(/\r/g, '').trim().split('\n').slice(-20),
-      mirror_output: String(mirror).replace(/\r/g, '').trim().split('\n').slice(-10),
       note: 'Supervisors poll desired gym ~every 10 s and relaunch when the source stamp changes. '
         + 'Confirm clients came back, then resume the paused job. Gym id / job gym_file_path stay the same.',
     };
@@ -474,13 +165,7 @@ export function register(server) {
     destructive: true,
     input: { tag: z.string(), asset: z.string().describe('File name, e.g. roboracer-gym-<build>.zip.'), confirm: confirmArg },
   }, async ({ tag, asset, confirm }) => {
-    const release = await releaseView(tag);
-    if (!release) throw new Error(`release ${tag} does not exist`);
-    if (!release.assets.some((x) => x.name === asset)) {
-      throw new Error(`release ${tag} has no file ${asset}. Files: ${release.assets.map((x) => x.name).join(', ')}`);
-    }
     requireConfirm(confirm, `Deleting ${asset} from release ${tag}`);
-    await gh(['release', 'delete-asset', tag, asset, '-R', GITHUB_REPO, '--yes']);
-    return { deleted: asset, tag };
+    return hostTask('release.delete_asset', { tag, asset }, { timeoutS: 120 });
   });
 }

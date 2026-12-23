@@ -106,6 +106,8 @@ The source scene keeps `RosNode`.
   geom-group casts. Say that when the car's sim and player traces disagree.
 - Scene names must end in `-sentis` so `RosBootstrap` does not create
   `ROSConnection`. `--no-ros` is the same switch for a built player.
-- Host-only. Do not point this at a GKE replica.
+- Unity runs on the Windows machine, through the lab runner (`sentis`
+  capability); with no runner online the tool refuses. `onnx_path` is a path
+  on that machine. Do not point this at a GKE replica.
 - `confirm: true` overwrites `policy.onnx` in StreamingAssets. Do not do that
   while a player is running from that folder.

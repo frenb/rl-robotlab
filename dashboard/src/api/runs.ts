@@ -19,6 +19,8 @@ export interface Robot {
   default_job_types?: string[];
   course_label?: string;
   curriculum?: { checkpoint_field?: string | null; budget_field?: string };
+  /** Host port of the worker's on-demand viser view (with supports.live_view). */
+  live_view_port?: number;
 }
 
 export interface Context {
@@ -126,6 +128,8 @@ export function summarize(ctx: Context, job: any) {
     curriculum_stage_name: job.curriculum_stage_name || null,
     mean_reward: typeof job.mean_reward === 'number' ? job.mean_reward : null,
     mean_episode_length: typeof job.mean_episode_length === 'number' ? job.mean_episode_length : null,
+    /** mjlab TRAIN: share of non-time-out terminations over the last 10 iterations (worker-written). */
+    train_fall_rate: typeof job.train_fall_rate === 'number' ? job.train_fall_rate : null,
     error: lastLine(job.error || job.eval_error),
     curriculum_run_id: job.curriculum_run_id ? String(job.curriculum_run_id) : null,
     cloned_from: job.cloned_from ? String(job.cloned_from) : null,

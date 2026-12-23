@@ -75,6 +75,39 @@ def install_hooks(modules=()) -> None:
             mod.load_rl_cfg = load_rl_cfg
 
 
+FALLS_KEY = "Lab/falls"
+EPISODES_KEY = "Lab/episodes"
+
+
+def install_fall_counts(manager_cls=None) -> None:
+    """Log per-reset fall and episode counts with the EVAL's rule.
+
+    mjlab_core/evaluate.py counts a fall as ``done & ~time_outs``: an episode that
+    ended without any ``time_out=True`` term. ``time_outs`` is the termination
+    manager's truncated buffer, so a fall here is ``terminated & ~truncated`` and
+    an episode is ``terminated | truncated``, read at reset, before the next
+    ``compute()`` clears them. The keys go into extras["log"] beside
+    ``Episode_Termination/*``; the worker's TrainFallRate sums them.
+    """
+    if manager_cls is None:
+        from mjlab.managers.termination_manager import TerminationManager as manager_cls
+    if getattr(manager_cls.reset, "_lab_fall_counts", False):
+        return
+    orig = manager_cls.reset
+
+    def reset(self, env_ids=None):
+        extras = orig(self, env_ids)
+        ids = slice(None) if env_ids is None else env_ids
+        terminated = self._terminated_buf[ids]
+        truncated = self._truncated_buf[ids]
+        extras[FALLS_KEY] = int((terminated & ~truncated).sum().item())
+        extras[EPISODES_KEY] = int((terminated | truncated).sum().item())
+        return extras
+
+    reset._lab_fall_counts = True
+    manager_cls.reset = reset
+
+
 def main() -> None:
     import mjlab.tasks  # noqa: F401
 
@@ -83,6 +116,7 @@ def main() -> None:
     import mjlab.scripts.train as train
 
     install_hooks((train,))
+    install_fall_counts()
     train.main()
 
 

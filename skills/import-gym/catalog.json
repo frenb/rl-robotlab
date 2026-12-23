@@ -1,0 +1,416 @@
+{
+  "updated": "2026-12-12",
+  "notes": "Lab gym collection. Runnable rows match a registered gym_id or robot+task_id. Listed rows are contributed environments that are not yet a lab task. Add a row here to publish a gym description; do not overwrite worker-owned gym identity.",
+  "tasks": [
+    {
+      "id": "drive",
+      "label": "Drive a course",
+      "description": "The car follows a closed or generated track, crossing goal gates without hitting walls or obstacles."
+    },
+    {
+      "id": "velocity",
+      "label": "Velocity tracking",
+      "description": "The robot tracks a commanded speed and turn rate on flat or rough ground."
+    },
+    {
+      "id": "tracking",
+      "label": "Motion tracking",
+      "description": "The robot follows a reference motion with its whole body."
+    },
+    {
+      "id": "jump",
+      "label": "Jump",
+      "description": "After balancing, the robot takes a jump command, clears the ground, and lands."
+    },
+    {
+      "id": "recovery",
+      "label": "Get up / recover",
+      "description": "The robot stands back up after a fall, a shove, or a sit."
+    },
+    {
+      "id": "ball",
+      "label": "Ball skills",
+      "description": "The robot kicks, dribbles, or plays a ball in a 3D scene."
+    },
+    {
+      "id": "pick",
+      "label": "Pick and place",
+      "description": "The robot picks an object from the ground or a surface and holds or moves it."
+    },
+    {
+      "id": "trick",
+      "label": "Tricks",
+      "description": "Short athletic moves: spin, roll, crouch, or a posed stance."
+    },
+    {
+      "id": "roller",
+      "label": "Rollers",
+      "description": "The robot rolls, crouches, or climbs a slope on rollers."
+    },
+    {
+      "id": "parkour",
+      "label": "Parkour",
+      "description": "A 3D obstacle course: stairs, hurdles, climbs, gaps, and ramps."
+    },
+    {
+      "id": "sport",
+      "label": "Sports",
+      "description": "A game arena: tennis, soccer, agility, or a scored athletic course."
+    },
+    {
+      "id": "navigate",
+      "label": "Navigate",
+      "description": "The robot finds a path through a maze, room, or photoreal scene."
+    },
+    {
+      "id": "agility",
+      "label": "Agility course",
+      "description": "A timed obstacle course with a start, a sequence of stations, and an end."
+    }
+  ],
+  "skill_copy": {
+    "Velocity": {
+      "task": "velocity",
+      "environment": "A flat plane, or generated rough ground, around the robot.",
+      "objective": "Track the commanded forward speed, lateral speed, and yaw rate without falling."
+    },
+    "Tracking": {
+      "task": "tracking",
+      "environment": "A flat stage with a reference motion for the humanoid.",
+      "objective": "Match the reference pose and timing while staying upright."
+    },
+    "Jump": {
+      "task": "jump",
+      "environment": "A flat floor. The robot waits balanced, then a jump request starts the takeoff.",
+      "objective": "Leave the ground on both wheels, clear the reference height, and land back on the wheels."
+    },
+    "VelStand": {
+      "task": "recovery",
+      "environment": "Flat or rough ground. Episodes mix walking with a fall.",
+      "objective": "Walk to the velocity command and stand back up after a fall."
+    },
+    "StandUp": {
+      "task": "recovery",
+      "environment": "Flat or rough ground, starting from a fallen pose.",
+      "objective": "Get the body upright and stable."
+    },
+    "SitStand": {
+      "task": "recovery",
+      "environment": "Flat or rough ground. The robot sits, then stands.",
+      "objective": "Sit on command and stand again without falling over."
+    },
+    "BallKick": {
+      "task": "ball",
+      "environment": "A flat floor with a ball in front of the robot.",
+      "objective": "Kick the ball and stay standing."
+    },
+    "GroundPick": {
+      "task": "pick",
+      "environment": "Flat or rough ground with an object on the floor.",
+      "objective": "Reach down, pick the object up, and keep balance."
+    },
+    "Spin": {
+      "task": "trick",
+      "environment": "A flat floor.",
+      "objective": "Spin in place and finish standing."
+    },
+    "Roulade": {
+      "task": "trick",
+      "environment": "A flat floor.",
+      "objective": "Roll the body over and recover upright."
+    },
+    "RollerCrouch": {
+      "task": "roller",
+      "environment": "A flat floor with rollers fitted.",
+      "objective": "Crouch and hold the roller stance."
+    },
+    "RollerSlope": {
+      "task": "roller",
+      "environment": "A generated slope with rollers fitted.",
+      "objective": "Hold and move on the slope without sliding out."
+    },
+    "RollerStandUp": {
+      "task": "roller",
+      "environment": "A flat floor, starting down on rollers.",
+      "objective": "Stand up on the rollers."
+    },
+    "WCourse": {
+      "task": "drive",
+      "environment": "A W-shaped MuJoCo course with goal gates.",
+      "objective": "Drive the W and cross the next goal without leaving the road."
+    },
+    "TrackOval": {
+      "task": "drive",
+      "environment": "A MuJoCo oval track.",
+      "objective": "Lap the oval without leaving the course."
+    },
+    "TrackChicane": {
+      "task": "drive",
+      "environment": "A MuJoCo chicane: a short straight into offset turns.",
+      "objective": "Take the chicane cleanly and keep speed through the offsets."
+    },
+    "Real2SimFences": {
+      "task": "drive",
+      "environment": "A MuJoCo recreation of the real JetRacer floor, with fences.",
+      "objective": "Drive the reconstructed room the way the real car will."
+    }
+  },
+  "gyms": [
+    {
+      "id": "catalog:w-course",
+      "name": "W-course",
+      "task": "drive",
+      "robots": ["roboracer"],
+      "status": "runnable",
+      "match_names": ["W-course", "wCourse", "WCourse"],
+      "environment": "A W-shaped driving course with walls and goal gates.",
+      "objective": "Drive the W without crashing and keep crossing the next gate.",
+      "source": "lab Unity W-course builds",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "catalog:trackgen",
+      "name": "TrackGen",
+      "task": "drive",
+      "robots": ["roboracer"],
+      "status": "runnable",
+      "match_names": ["TrackGen"],
+      "environment": "A generated race track. Layout changes with the generator version.",
+      "objective": "Lap the generated course and hit the goal sequence.",
+      "source": "lab TrackGen Unity builds",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "catalog:real2sim-fences",
+      "name": "Real2sim fences",
+      "task": "drive",
+      "robots": ["roboracer"],
+      "status": "runnable",
+      "match_names": ["real2sim"],
+      "environment": "A reconstruction of the real JetRacer floor, with fences.",
+      "objective": "Drive the reconstructed room the way the real car will.",
+      "source": "lab real2sim Unity and MuJoCo builds",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "catalog:jetracer-oval",
+      "name": "JetRacer oval",
+      "task": "drive",
+      "robots": ["jetracer_mujoco"],
+      "status": "runnable",
+      "gym_ids": ["jetracer_mujoco:Mjlab-TrackOval-Flat-JetRacer"],
+      "environment": "A MuJoCo oval track for the JetRacer.",
+      "objective": "Lap the oval without leaving the course.",
+      "source": "lab MuJoCo JetRacer tracks",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "catalog:jetracer-chicane",
+      "name": "JetRacer chicane",
+      "task": "drive",
+      "robots": ["jetracer_mujoco"],
+      "status": "runnable",
+      "gym_ids": ["jetracer_mujoco:Mjlab-TrackChicane-Flat-JetRacer"],
+      "environment": "A MuJoCo chicane: a short straight into offset turns.",
+      "objective": "Take the chicane cleanly and keep speed through the offsets.",
+      "source": "lab MuJoCo JetRacer tracks",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "jetracer_mujoco:Mjlab-Real2SimFences-Flat-JetRacer",
+      "name": "JetRacer real2sim fences",
+      "task": "drive",
+      "robots": ["jetracer_mujoco"],
+      "status": "runnable",
+      "gym_ids": ["jetracer_mujoco:Mjlab-Real2SimFences-Flat-JetRacer"],
+      "environment": "A MuJoCo recreation of the real JetRacer floor, with fences.",
+      "objective": "Drive the reconstructed room the way the real car will.",
+      "source": "lab MuJoCo JetRacer tracks",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "jetracer_mujoco:Mjlab-WCourse-Flat-JetRacer",
+      "name": "JetRacer W-course",
+      "task": "drive",
+      "robots": ["jetracer_mujoco"],
+      "status": "runnable",
+      "gym_ids": ["jetracer_mujoco:Mjlab-WCourse-Flat-JetRacer"],
+      "environment": "A W-shaped MuJoCo course with goal gates.",
+      "objective": "Drive the W and cross the next goal without leaving the road.",
+      "source": "lab MuJoCo JetRacer tracks",
+      "license": "lab",
+      "contributor": "lab"
+    },
+    {
+      "id": "openbeni:Beni-Velocity-Flat",
+      "name": "OpenBeni locomotion and recovery",
+      "task": "velocity",
+      "robots": ["openbeni"],
+      "status": "runnable",
+      "gym_ids": ["openbeni:Beni-Velocity-Flat"],
+      "environment": "A flat floor. The wheel-legged Beni is shoved while it drives.",
+      "objective": "Track speed, turn, and body pose, and recover after a push.",
+      "source": "third_party/open-beni",
+      "license": "MIT",
+      "contributor": "Mondo Robotics"
+    },
+    {
+      "id": "openbeni:Beni-Jump-Flat",
+      "name": "OpenBeni recovery-gated jump",
+      "task": "jump",
+      "robots": ["openbeni"],
+      "status": "runnable",
+      "gym_ids": ["openbeni:Beni-Jump-Flat"],
+      "environment": "A flat floor. Jump training stays off until recovery checks pass.",
+      "objective": "Balance, accept a jump request, clear the 0.18 m reference, and land.",
+      "source": "third_party/open-beni",
+      "license": "MIT",
+      "contributor": "Mondo Robotics"
+    },
+    {
+      "id": "catalog:humanoidbench-maze",
+      "name": "HumanoidBench maze",
+      "task": "navigate",
+      "robots": ["g1", "unitree_h1"],
+      "status": "listed",
+      "environment": "A walled maze with a goal at the far side.",
+      "objective": "Walk the maze and reach the goal without falling.",
+      "source": "https://github.com/carlosferrazza/humanoid-bench",
+      "license": "MIT",
+      "contributor": "HumanoidBench"
+    },
+    {
+      "id": "catalog:humanoidbench-stairs",
+      "name": "HumanoidBench stairs",
+      "task": "parkour",
+      "robots": ["g1", "unitree_h1"],
+      "status": "runnable",
+      "gym_ids": ["g1:Mjlab-Stairs-Flat-Unitree-G1"],
+      "environment": "A walled lane of four pyramid stair blocks. Each block climbs five 0.18 m steps with 0.60 m treads to a 0.90 m peak, then descends.",
+      "objective": "Walk the repeating stairs at 1 m/s without falling.",
+      "source": "https://github.com/carlosferrazza/humanoid-bench",
+      "license": "MIT",
+      "contributor": "HumanoidBench",
+      "images": [
+        "humanoidbench-stairs/start.png",
+        "humanoidbench-stairs/lane.png",
+        "humanoidbench-stairs/climb.png",
+        "humanoidbench-stairs/top.png"
+      ]
+    },
+    {
+      "id": "catalog:humanoidbench-hurdle",
+      "name": "HumanoidBench hurdles",
+      "task": "parkour",
+      "robots": ["g1", "unitree_h1"],
+      "status": "listed",
+      "environment": "A lane of hurdles.",
+      "objective": "Run forward and clear each hurdle.",
+      "source": "https://github.com/carlosferrazza/humanoid-bench",
+      "license": "MIT",
+      "contributor": "HumanoidBench"
+    },
+    {
+      "id": "catalog:humanoidbench-basketball",
+      "name": "HumanoidBench basketball",
+      "task": "sport",
+      "robots": ["unitree_h1"],
+      "status": "listed",
+      "environment": "A basketball and a hoop in a MuJoCo room.",
+      "objective": "Pick up the ball and score.",
+      "source": "https://github.com/carlosferrazza/humanoid-bench",
+      "license": "MIT",
+      "contributor": "HumanoidBench"
+    },
+    {
+      "id": "catalog:parkour-mjlab",
+      "name": "Parkour MJLab course",
+      "task": "parkour",
+      "robots": ["g1", "unitree_go2"],
+      "status": "listed",
+      "environment": "Stairs, low and high climbs, and a three-obstacle MuJoCo course, seen with depth.",
+      "objective": "Cross the obstacle course using the parkour skills.",
+      "source": "https://github.com/yhx1203/parkour_mjlab",
+      "license": "Apache-2.0",
+      "contributor": "yhx1203"
+    },
+    {
+      "id": "catalog:adapt-tennis",
+      "name": "AdaPT tennis",
+      "task": "sport",
+      "robots": ["g1"],
+      "status": "listed",
+      "environment": "A tennis court, net, and ball, with a G1 holding a racket.",
+      "objective": "Serve or return the ball onto the court.",
+      "source": "https://github.com/noitom-robotics/AdaPT",
+      "license": "Apache-2.0",
+      "contributor": "Noitom Robotics"
+    },
+    {
+      "id": "catalog:automata-parkour",
+      "name": "Automata League parkour",
+      "task": "parkour",
+      "robots": ["go1", "boston_dynamics_spot"],
+      "status": "listed",
+      "environment": "A winding closed circuit with paving, hurdles, stairs, ramps, and side inclines. Five difficulty levels.",
+      "objective": "Finish the circuit, or race the flat loop for the fastest lap.",
+      "source": "https://github.com/AutomataLeague/automataleague-parkour",
+      "license": "Apache-2.0",
+      "contributor": "Automata League"
+    },
+    {
+      "id": "catalog:barkour",
+      "name": "Barkour agility",
+      "task": "agility",
+      "robots": ["barkour_v0", "barkour_vb", "go1"],
+      "status": "listed",
+      "environment": "A 5 m dog-agility square: start table, weave poles, A-frame, broad jump, end table.",
+      "objective": "Clear every obstacle in course time. Score is 0 to 1 against a small-dog pace.",
+      "source": "https://sites.google.com/view/barkour",
+      "license": "Apache-2.0",
+      "contributor": "Google DeepMind"
+    },
+    {
+      "id": "catalog:neverwhere",
+      "name": "Neverwhere visual parkour",
+      "task": "navigate",
+      "robots": ["go1", "unitree_go2"],
+      "status": "listed",
+      "environment": "Photoreal campus scans: hurdles, gaps, ramps, and stairs, with collision meshes in MuJoCo.",
+      "objective": "Follow the waypoint trail through the real scene.",
+      "source": "https://github.com/ziyc/neverwhere",
+      "license": "MIT",
+      "contributor": "Neverwhere"
+    },
+    {
+      "id": "catalog:dm-soccer",
+      "name": "dm_control soccer",
+      "task": "sport",
+      "robots": ["mujoco_humanoid"],
+      "status": "listed",
+      "environment": "A boxed soccer pitch, ball, and goals. 1v1 or 2v2.",
+      "objective": "Score and stop the other side from scoring.",
+      "source": "https://github.com/google-deepmind/dm_control",
+      "license": "Apache-2.0",
+      "contributor": "Google DeepMind"
+    },
+    {
+      "id": "catalog:mjlab-getup",
+      "name": "mjlab playground getup",
+      "task": "recovery",
+      "robots": ["go1", "booster_t1"],
+      "status": "listed",
+      "environment": "A flat floor. The robot starts down.",
+      "objective": "Get up and stay standing.",
+      "source": "https://github.com/mujocolab/mjlab_playground",
+      "license": "Apache-2.0",
+      "contributor": "mjlab"
+    }
+  ]
+}

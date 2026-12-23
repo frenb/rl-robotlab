@@ -78,6 +78,27 @@ def test_env_round_trip(monkeypatch):
     assert stage_settings.env_for({"stage_settings": {}}) == {}
 
 
+def stairs_cfg(rise_scale=1.0):
+    sub = SimpleNamespace(rise_scale=rise_scale)
+    generator = SimpleNamespace(sub_terrains={"stairs": sub})
+    return SimpleNamespace(events={}, scene=SimpleNamespace(terrain=SimpleNamespace(terrain_generator=generator)))
+
+
+def test_stair_rise_scale_rewrites_the_stair_terrain():
+    env_cfg = stairs_cfg()
+    assert stage_settings.apply(env_cfg, {"stair_rise_scale": 0}) == ["stair_rise_scale"]
+    assert env_cfg.scene.terrain.terrain_generator.sub_terrains["stairs"].rise_scale == 0.0
+    stage_settings.apply(env_cfg, {"stair_rise_scale": 0.5})
+    assert env_cfg.scene.terrain.terrain_generator.sub_terrains["stairs"].rise_scale == 0.5
+
+
+def test_stair_rise_scale_needs_a_stair_terrain_and_a_valid_value():
+    with pytest.raises(ValueError, match="no stair terrain"):
+        stage_settings.apply(cfg({}), {"stair_rise_scale": 0.5})
+    with pytest.raises(ValueError, match="must be in"):
+        stage_settings.apply(stairs_cfg(), {"stair_rise_scale": 1.5})
+
+
 def test_start_settings_rewrite_reset_base():
     env_cfg = cfg({"reset_base": SimpleNamespace(params={"start_mode": "spawn", "start_positions": None})})
     changed = stage_settings.apply(env_cfg, {"start_mode": "goals", "start_positions": [1, 10, 25]})

@@ -57,9 +57,13 @@
     starting the Watchdog separately with custom parameters.
 
 .PARAMETER SkipAgent
-    Skip starting the host-side SMART-E chat bridge (agent/ on port
-    8790). By default Start-Stack launches it after compose is up so
-    Ctrl+/ in the Lab UI works without a separate ``cd agent; npm start``.
+    Don't run the SMART-E chat bridge (agent/ on port 8790). By default
+    compose runs it as the ``agent`` service (see docs/lab-runner-plan.md).
+
+.PARAMETER AgentOnHost
+    Run the SMART-E bridge on this host instead of in compose
+    (Start-Agent.ps1 -OnHost), for the Unity, gym build, Sentis and
+    Blender tools that the container can't run yet.
 
 .PARAMETER Duck
     Also start the duck-trainer service from compose/duck.yml (Microduck
@@ -99,6 +103,7 @@ param(
     [switch]$SkipUnity,
     [switch]$SkipWatchdog,
     [switch]$SkipAgent,
+    [switch]$AgentOnHost,
     [switch]$Duck,
     [switch]$SkipDuckViewer
 )
@@ -110,6 +115,14 @@ $repoRoot = Split-Path $PSScriptRoot -Parent
 $composeFiles = @('-f', 'docker-compose.yml', '-f', 'compose/scale.yml')
 if ($Duck) { $composeFiles += @('-f', 'compose/duck.yml') }
 
+# The agent container and the host bridge both want port 8790.
+$upArgs = @('up', '-d', '--remove-orphans')
+if ($SkipAgent -or $AgentOnHost) {
+    $upArgs += @('--scale', 'agent=0')
+} else {
+    & (Join-Path $PSScriptRoot 'Stop-Agent.ps1') *> $null
+}
+
 Write-Host "Starting docker compose stack (with scale overlay$(if ($Duck) { ' and duck-trainer' }))..."
 Push-Location $repoRoot
 try {
@@ -117,7 +130,7 @@ try {
     # becomes a NativeCommandError even when exit code is 0.
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    docker compose @composeFiles up -d --remove-orphans
+    docker compose @composeFiles @upArgs
     $composeExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
     if ($composeExit -ne 0) {
@@ -136,23 +149,20 @@ if ($Duck -and -not $SkipDuckViewer) {
     }
 }
 
-# ---- SMART-E host bridge ----------------------------------------------
-# Runs on the Windows host (not in compose): repo edits, MCP console,
-# Unity/PowerShell tools. Start even with -SkipUnity so the Lab chat works.
-if (-not $SkipAgent) {
-    $startAgent = Join-Path $PSScriptRoot 'Start-Agent.ps1'
-    if (Test-Path -LiteralPath $startAgent) {
-        Write-Host "Starting SMART-E assistant bridge..."
-        try {
-            & $startAgent
-        } catch {
-            Write-Warning "SMART-E bridge did not start: $_. Start later with scripts\Start-Agent.ps1"
-        }
-    } else {
-        Write-Host "  WARNING: Start-Agent.ps1 not found; Lab Ctrl+/ chat will stay offline."
+# ---- SMART-E bridge -----------------------------------------------------
+# Compose runs it as the agent service; -AgentOnHost runs the host bridge
+# instead, for the Windows tools the container can't run yet.
+if ($SkipAgent) {
+    Write-Host "Skipping SMART-E bridge (-SkipAgent)."
+} elseif ($AgentOnHost) {
+    Write-Host "Starting SMART-E assistant bridge on the host..."
+    try {
+        & (Join-Path $PSScriptRoot 'Start-Agent.ps1') -OnHost
+    } catch {
+        Write-Warning "SMART-E bridge did not start: $_. Start later with scripts\Start-Agent.ps1 -OnHost"
     }
 } else {
-    Write-Host "Skipping SMART-E bridge (-SkipAgent)."
+    Write-Host "SMART-E bridge runs in compose (service agent)."
 }
 
 if ($SkipUnity) {

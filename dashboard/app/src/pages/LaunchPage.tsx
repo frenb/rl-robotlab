@@ -12,7 +12,7 @@ import { api, ApiError, keys, type LaunchOptions, type LaunchProblem, type Launc
 import { useRobots, useSelectedRobot } from '../lib/robots';
 import { cn, formatNumber, shortId, timeAgo } from '../lib/utils';
 
-export interface LaunchSearch { from?: string; robot?: string }
+export interface LaunchSearch { from?: string; robot?: string; gym?: string }
 
 const CHECK_DEBOUNCE_MS = 400;
 
@@ -43,8 +43,8 @@ function gymPresets(o: LaunchOptions, gymId: string | undefined): Partial<Launch
   return out;
 }
 
-function blankSpec(o: LaunchOptions): LaunchSpec {
-  const gymId = has(o.gyms, o.defaults.gym_id);
+function blankSpec(o: LaunchOptions, gym?: string): LaunchSpec {
+  const gymId = has(o.gyms, gym) || has(o.gyms, o.defaults.gym_id);
   const spec: LaunchSpec = {
     robot: o.robot,
     job_type: 'TRAIN',
@@ -118,11 +118,24 @@ export function LaunchPage() {
   useEffect(() => {
     if (!options.data || loadingFrom) return;
     if (!spec || spec.robot !== options.data.robot) {
-      setSpec(blankSpec(options.data));
+      setSpec(blankSpec(options.data, search.gym));
       setSource({ kind: 'blank' });
       setFormKey((k) => k + 1);
     }
-  }, [options.data, loadingFrom, spec]);
+  }, [options.data, loadingFrom, spec, search.gym]);
+
+  const appliedGym = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!options.data || loadingFrom || !search.gym) return;
+    const key = `${options.data.robot}:${search.gym}`;
+    if (appliedGym.current === key) return;
+    if (!has(options.data.gyms, search.gym)) return;
+    appliedGym.current = key;
+    setSpec((s) => {
+      if (!s || s.gym_id === search.gym) return s;
+      return { ...s, gym_id: search.gym, ...gymPresets(options.data, search.gym) };
+    });
+  }, [options.data, loadingFrom, search.gym]);
 
   const pickRobot = (id: string) => {
     if (id === robot) return;
@@ -179,7 +192,7 @@ export function LaunchPage() {
           source={source}
           onTemplate={(id) => loadFrom(id, false)}
           onBlank={() => {
-            setSpec(blankSpec(options.data));
+            setSpec(blankSpec(options.data, search.gym));
             setSource({ kind: 'blank' });
             setFormKey((k) => k + 1);
           }}

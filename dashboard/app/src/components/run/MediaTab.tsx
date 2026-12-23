@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import { api, isLive, keys, type Run } from '../../lib/api';
 import { cn, formatNumber } from '../../lib/utils';
 import { Button, Card, CardHeader, Empty, Spinner } from '../ui';
+import { LiveView, useLivePort, useViewMode, ViewToggle } from './LiveView';
 
 const PAGE_SIZE = 12;
 
@@ -102,6 +103,20 @@ function ClipTile({
 }
 
 export function MediaTab({ run }: { run: Run }) {
+  const port = useLivePort(run);
+  const [mode, setMode] = useViewMode();
+  if (!port) return <VideoMedia run={run} />;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end"><ViewToggle mode={mode} onChange={setMode} /></div>
+      {mode === 'live'
+        ? <Card className="p-4"><LiveView run={run} port={port} /></Card>
+        : <VideoMedia run={run} />}
+    </div>
+  );
+}
+
+function VideoMedia({ run }: { run: Run }) {
   const { data, isLoading } = useRunMedia(run);
   const clips = useMemo(() => (data?.clips ? [...data.clips].reverse() : []), [data?.clips]);
   const pageCount = Math.max(1, Math.ceil(clips.length / PAGE_SIZE));

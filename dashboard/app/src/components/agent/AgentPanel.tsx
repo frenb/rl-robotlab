@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
+  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleSlash, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
   Pencil, Plus, Search, Settings, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AGENT_URL, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
+  AGENT_URL, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
   type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
 } from '../../lib/agent';
 import { useSelectedRobot } from '../../lib/robots';
@@ -23,9 +23,55 @@ function inTranscript(it: ChatItem): boolean {
   return it.kind === 'user' || it.kind === 'text' || it.kind === 'thinking' || it.kind === 'tool' || it.kind === 'summary';
 }
 
+function transcriptAt(it: ChatItem): number | undefined {
+  return inTranscript(it) && 'at' in it ? it.at : undefined;
+}
+
 const PREFS_KEY = 'agentPrefs';
 const WIDE_KEY = 'agentWide';
+const SCROLL_KEY = 'agentScroll';
 const DEFAULT_PREFS: ChatPrefs = { model: '', mode: 'agent', params: {}, web: false, autoRun: false };
+
+type ChatPlace = { top: number; stick: boolean };
+
+function placeId(id: string | null) {
+  return id ?? 'new';
+}
+
+function readPlace(id: string | null): ChatPlace {
+  try {
+    const all = JSON.parse(localStorage.getItem(SCROLL_KEY) || '{}') as Record<string, ChatPlace>;
+    const place = all[placeId(id)];
+    if (place && Number.isFinite(place.top)) return { top: Math.max(0, place.top), stick: place.stick !== false };
+  } catch { /* start at the bottom */ }
+  return { top: 0, stick: true };
+}
+
+function writePlace(id: string | null, place: ChatPlace) {
+  try {
+    const all = JSON.parse(localStorage.getItem(SCROLL_KEY) || '{}') as Record<string, ChatPlace>;
+    all[placeId(id)] = place;
+    localStorage.setItem(SCROLL_KEY, JSON.stringify(all));
+  } catch { /* ignore a full or blocked store */ }
+}
+
+function forkPreview(it: ChatItem): string {
+  if (it.kind === 'user' || it.kind === 'text' || it.kind === 'thinking' || it.kind === 'summary' || it.kind === 'status' || it.kind === 'error') return it.text;
+  if (it.kind === 'tool') return `${it.name} ${summarize(it.name, it.input)}`.trim();
+  if (it.kind === 'job') return it.name || it.id;
+  return '';
+}
+
+function ForkHere({ canFork, onFork, end }: { canFork: boolean; onFork: () => void; end?: boolean }) {
+  if (!canFork) return null;
+  return (
+    <div className={cn('mt-0.5 flex', end && 'justify-end')}>
+      <button type="button" title="Split this chat at this message" onClick={onFork} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
+        Fork here
+      </button>
+    </div>
+  );
+}
 
 function suggestionsFor(path: string): string[] {
   if (/\/runs\/[^/]+$/.test(path) && !path.endsWith('/new')) return ['How did this run go?', 'Where does it crash or slow down?', 'Are its models better than the current best?'];
@@ -70,11 +116,12 @@ function ToolResult({ name, text }: { name: string; text: string }) {
   return <pre className="overflow-auto whitespace-pre-wrap break-all font-mono text-[11px]">{text}</pre>;
 }
 
-function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }>; onDecide: (allow: boolean) => void }) {
-  const pending = item.approval === 'pending' && !item.result;
+function ToolCard({ item, live, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }>; live: boolean; onDecide: (allow: boolean) => void }) {
+  const pending = live && item.approval === 'pending' && !item.result;
   const [open, setOpen] = useState(false);
   const expanded = open || pending;
-  const running = !item.result && !pending && item.approval !== 'declined';
+  const unanswered = !item.result && !pending && item.approval !== 'declined';
+  const running = unanswered && live;
   const summary = summarize(item.name, item.input);
   const input = (item.input ?? {}) as { path?: string; offset?: number };
   const edit = EDIT_TOOLS.has(item.name);
@@ -107,6 +154,8 @@ function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }
             <><X className="h-3 w-3" /> declined</>
           ) : running ? (
             <><Spinner className="h-3.5 w-3.5 border-primary/30 border-t-primary" /><span>running</span></>
+          ) : unanswered ? (
+            <><CircleSlash className="h-3 w-3" /> not run</>
           ) : item.result?.ok ? (
             <Check className="h-3 w-3 text-emerald-600" />
           ) : (
@@ -201,13 +250,7 @@ function UserBubble({ item, canEdit, canFork, onResend, onFork }: {
           </button>
         )}
       </div>
-      {canFork && (
-        <div className="mt-0.5 hidden justify-end group-hover:flex">
-          <button type="button" title="Split this chat at this message" onClick={onFork} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
-            Fork here
-          </button>
-        </div>
-      )}
+      <ForkHere canFork={canFork} onFork={onFork} end />
     </div>
   );
 }
@@ -484,7 +527,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   // Sent now, waiting for the assistant's next step to pick them up.
   const [sendingNow, setSendingNow] = useState<{ text: string; after: number }[]>([]);
   const [viewing, setViewing] = useState<FileTarget | null>(null);
-  const [forkAt, setForkAt] = useState<{ turn: number; text: string; canAbove: boolean; canBelow: boolean } | null>(null);
+  const [forkAt, setForkAt] = useState<{ at?: number; turn?: number; text: string; canAbove: boolean; canBelow: boolean } | null>(null);
   const [forking, setForking] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
   const chat = useAgentChat((unsent) => {
@@ -494,6 +537,9 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   const [robot] = useSelectedRobot();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const placeTop = useRef(0);
+  const placed = useRef(false);
   const defaultModel = models.data?.default ?? status.data?.model ?? '';
 
   useEffect(() => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)), [prefs]);
@@ -502,9 +548,28 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
     if (chat.loadedPrefs) setPrefs((p) => ({ ...p, ...chat.loadedPrefs }));
   }, [chat.loadedPrefs]);
   useEffect(() => {
+    placed.current = false;
+    const place = readPlace(chat.sessionId);
+    stick.current = place.stick;
+    placeTop.current = place.top;
+  }, [chat.sessionId]);
+  useEffect(() => {
     const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [chat.items, chat.busy]);
+    if (!el || !chat.ready) return;
+    if (!placed.current) {
+      el.scrollTop = stick.current ? el.scrollHeight : placeTop.current;
+      placed.current = true;
+      return;
+    }
+    if (stick.current) el.scrollTop = el.scrollHeight;
+  }, [chat.items, chat.busy, chat.ready, chat.sessionId]);
+  const savePlace = () => {
+    const el = scroller.current;
+    if (!el || !placed.current) return;
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = gap < 48;
+    writePlace(chat.sessionId, { top: el.scrollTop, stick: stick.current });
+  };
 
   const pageContext = () => ({
     page: window.location.pathname + window.location.search,
@@ -551,7 +616,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
     setForking(true);
     setForkError(null);
     try {
-      await chat.fork(forkAt.turn, keep);
+      await chat.fork({ at: forkAt.at, turn: forkAt.turn }, keep);
       setForkAt(null);
       toast('success', keep === 'above'
         ? 'Archived the later messages. Find them under Past chats, in Archived.'
@@ -600,6 +665,16 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   const showWorkingFooter = working && !lastIsLiveThinking && !lastIsRunningTool;
   const ctx = chat.context;
   const ctxPct = ctx?.limit ? Math.min(100, (ctx.used / ctx.limit) * 100) : 0;
+  const chosenId = prefs.model || defaultModel;
+  const chosen = models.data?.models.find((m) => m.id === chosenId);
+  const providerState = chosen?.api ? status.data?.providers?.[chosen.api] : chosen?.engine === 'cursor' ? status.data?.cursor : undefined;
+  const creditNote = (text: string | null | undefined) => {
+    if (!text) return null;
+    const shown = creditMessage(text, chosen?.provider || chosen?.name || chosenId);
+    return /is out of credits\.|API key was rejected\./.test(shown) ? shown : null;
+  };
+  const modelNote = (chat.lastError && (!chat.lastErrorModel || chat.lastErrorModel === chosenId) ? creditNote(chat.lastError) : null)
+    || (providerState && providerState !== 'ok' && providerState !== 'off' ? creditNote(providerState) : null);
   return (
     <aside className={cn('fixed inset-0 z-40 flex flex-col bg-background sm:static sm:z-auto sm:shrink-0 sm:border-l', wide ? 'sm:w-[min(760px,55vw)]' : 'sm:w-[420px]', hidden && 'hidden sm:hidden')}>
       <header className="flex items-center gap-1 border-b px-3 py-2.5">
@@ -673,7 +748,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
       {viewing && <FileViewer target={viewing} onClose={() => setViewing(null)} />}
 
       <OpenFileContext.Provider value={setViewing}>
-        <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+        <div ref={scroller} onScroll={savePlace} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
           {!status.isLoading && !online && <Offline error={status.data?.error ?? (status.error as Error | null)?.message} />}
           {chat.loadError && <p className="text-xs text-rose-600">{chat.loadError}</p>}
           {online && chat.items.length === 0 && (
@@ -701,23 +776,28 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
             </div>
           )}
           <ForkNotes side="above" forks={chat.forks} onOpen={openChat} />
-          {chat.items.map((it, i) =>
-            it.kind === 'user' ? (
+          {chat.items.map((it, i) => {
+            const at = transcriptAt(it);
+            const canFork = !chat.busy && inTranscript(it) && (it.kind === 'user' || at != null)
+              && (chat.items.slice(0, i).some(inTranscript) || chat.items.slice(i + 1).some(inTranscript));
+            const startFork = () => {
+              setForkError(null);
+              setForkAt({
+                at,
+                turn: it.kind === 'user' ? it.turn : undefined,
+                text: forkPreview(it),
+                canAbove: chat.items.slice(i + 1).some(inTranscript),
+                canBelow: chat.items.slice(0, i).some(inTranscript),
+              });
+            };
+            return it.kind === 'user' ? (
               <UserBubble
                 key={`u${i}-${it.text.length}`}
                 item={it}
                 canEdit={!chat.busy}
-                canFork={!chat.busy && (chat.items.slice(0, i).some(inTranscript) || chat.items.slice(i + 1).some(inTranscript))}
+                canFork={canFork}
                 onResend={(text) => send(text, [], it.turn)}
-                onFork={() => {
-                  setForkError(null);
-                  setForkAt({
-                    turn: it.turn,
-                    text: it.text,
-                    canAbove: chat.items.slice(i + 1).some(inTranscript),
-                    canBelow: chat.items.slice(0, i).some(inTranscript),
-                  });
-                }}
+                onFork={startFork}
               />
             ) : it.kind === 'text' ? (
               <div key={i} className="group relative">
@@ -730,13 +810,25 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
                   })()}
                 />
                 {!(chat.busy && i === lastIndex) && <CopyButton text={it.text} className="absolute -bottom-1 right-0 hidden group-hover:block" />}
+                <ForkHere canFork={canFork} onFork={startFork} />
               </div>
             ) : it.kind === 'thinking' ? (
-              <Thinking key={i} text={it.text} live={chat.busy && i === lastIndex} />
+              <div key={i}>
+                <Thinking text={it.text} live={chat.busy && i === lastIndex} />
+                <ForkHere canFork={canFork} onFork={startFork} />
+              </div>
             ) : it.kind === 'tool' ? (
-              it.name === 'todo_write' ? null : <ToolCard key={it.id} item={it} onDecide={(allow) => chat.decide(it.id, allow)} />
+              it.name === 'todo_write' ? null : (
+                <div key={it.id}>
+                  <ToolCard item={it} live={chat.busy} onDecide={(allow) => chat.decide(it.id, allow)} />
+                  <ForkHere canFork={canFork} onFork={startFork} />
+                </div>
+              )
             ) : it.kind === 'summary' ? (
-              <Summary key={i} text={it.text} />
+              <div key={i}>
+                <Summary text={it.text} />
+                <ForkHere canFork={canFork} onFork={startFork} />
+              </div>
             ) : it.kind === 'status' ? (
               <p key={i} className="text-xs italic text-muted-foreground">{it.text}</p>
             ) : it.kind === 'job' ? (
@@ -749,10 +841,10 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
             ) : (
               <p key={i} className="flex gap-1.5 text-xs text-rose-600 dark:text-rose-400">
                 <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                {it.text}
+                {creditMessage(it.text, chosenId)}
               </p>
-            ),
-          )}
+            );
+          })}
           <ForkNotes side="below" forks={chat.forks} onOpen={openChat} />
           {showWorkingFooter && (
             <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
@@ -764,7 +856,11 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
       </OpenFileContext.Provider>
 
       <TodoPanel todos={chat.todos} onChange={chat.editTodos} />
+      {modelNote && (
+        <p className="border-t px-3 py-2 text-xs text-rose-600 dark:text-rose-400">{modelNote}</p>
+      )}
       <Composer
+        sessionId={chat.sessionId}
         prefs={prefs}
         update={update}
         models={models.data?.models ?? []}

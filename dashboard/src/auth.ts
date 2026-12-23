@@ -208,6 +208,13 @@ export function isWorkerPath(path: string): boolean {
     || path === '/get_desired_gym';
 }
 
+/** Runner calls: they carry a runner token, which api/runners.ts checks. */
+export function isRunnerPath(path: string): boolean {
+  return path === '/api/v1/runners/heartbeat'
+    || path === '/api/v1/runners/claim'
+    || /^\/api\/v1\/runners\/tasks\/[^/]+\/result$/.test(path);
+}
+
 export function isPublic(method: string, path: string): boolean {
   if (path === '/api/v1/session' && method === 'GET') return true;
   if (path === '/api/v1/auth/login' && (method === 'GET' || method === 'POST')) return true;
@@ -218,7 +225,7 @@ export function isPublic(method: string, path: string): boolean {
 }
 
 function needsHuman(method: string, path: string): boolean {
-  if (isWorkerPath(path)) return false;
+  if (isWorkerPath(path) || isRunnerPath(path)) return false;
   if (path.indexOf('/api/v1/') === 0) return true;
   if (path === '/set_queue_state') return true;
   return false;
@@ -232,6 +239,8 @@ function unsafe(method: string): boolean {
 function isGodOnly(method: string, path: string): boolean {
   if (path === '/api/v1/queue' && unsafe(method)) return true;
   if (path === '/set_queue_state' && unsafe(method)) return true;
+  // Runner tasks act on the desktop the runner sits on.
+  if ((path.indexOf('/api/v1/runners') === 0 || path.indexOf('/api/v1/runner-tasks') === 0) && unsafe(method)) return true;
   return false;
 }
 

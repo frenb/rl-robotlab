@@ -40,7 +40,7 @@ CONFIG = _core.MjlabRobotConfig(
     iteration_field="g1_iteration",
     log_prefix="g1-worker",
     reward_design_module="g1.reward_design",
-    register_modules=(),
+    register_modules=("g1.tasks",),
 )
 
 

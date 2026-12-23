@@ -273,6 +273,7 @@ First set:
 |---|---|---|
 | `analytic-gates` | built (`wcourse_gates` case) | Unity Goal-N → SI `goals.json`; visual-only geoms; signed-distance crossing with reset seeding; `goal_reached` / `goal_time_cost` wired; finite under zero/random actions |
 | `import-robot` | built (`go1` case; 6 robots imported) | manifest validates; tasks register; a short training run starts, exports and records clips |
+| `import-gym` | built (`list_parkour`, `runnable_wcourse` cases) | catalog listing has environment and task copy; Gyms collection groups by task; listed gyms do not train; runnable gyms select on launch |
 | `author-task` | built (`aliengo`, `booster_t1`, `kuka_iiwa14` cases) | the model is fetched with its license; tasks register; the robot holds up under zero actions (stands for quadrupeds, ≥ 1 s for dynamic bipeds, holds pose for arms); no NaNs under random actions; a short run raises the reward |
 | `develop-curriculum` | built (`go1_push_curriculum`, `openbeni_jump_curriculum` cases) | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
 | `design-reward` | built (`aliengo_bounce`, `openbeni_jump_roll` cases) | design lints; a short run trains without NaNs; it changes the intended terms only |

@@ -19,7 +19,13 @@ const HEARTBEAT_MS = 30000;
 const MAX_SUBSCRIBED_RUNS = 16;
 
 export function attachLive(server: Server, ctx: Context): void {
-  const wss = new WebSocket.Server({ server, path: '/api/v1/live' });
+  // noServer: a ws 7 server bound to the http server answers 400 to every upgrade
+  // off its own path, which would refuse the runner relay's (api/relay.ts).
+  const wss = new WebSocket.Server({ noServer: true });
+  server.on('upgrade', (req: any, socket: any, head: any) => {
+    if (String(req.url || '').split('?')[0] !== '/api/v1/live') return;
+    wss.handleUpgrade(req, socket, head, (ws: any) => wss.emit('connection', ws, req));
+  });
   const subs = new Map<any, string[]>();
   const lastPoints: { [id: string]: number } = Object.create(null);
 

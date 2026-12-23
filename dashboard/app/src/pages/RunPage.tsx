@@ -7,6 +7,7 @@ import { CurriculumStatusBadge } from '../components/curricula/CurriculumBits';
 import { confirmDialog, toast } from '../components/feedback';
 import { LogsTab } from '../components/run/LogsTab';
 import { LatestClip, MediaTab } from '../components/run/MediaTab';
+import { LiveView, useLivePort, useViewMode, ViewToggle } from '../components/run/LiveView';
 import { HeadlineChart, MetricsTab } from '../components/run/MetricsTab';
 import { RunActions } from '../components/run/RunActions';
 import { PhaseBadge, RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
@@ -144,6 +145,24 @@ function EvalResultsCard({ run, evalResults }: { run: Run; evalResults: Record<s
   );
 }
 
+function TrainingViewCard({ run }: { run: Run }) {
+  const port = useLivePort(run);
+  const [mode, setMode] = useViewMode();
+  const live = port !== null && mode === 'live';
+  return (
+    <Card className="pb-4">
+      <CardHeader
+        title={live ? 'Live 3D view' : 'Latest video'}
+        description={live
+          ? 'The newest checkpoint driving the robot in your browser. Drag to orbit.'
+          : run.job_type === 'DEMO' ? 'Periodic overhead clips while collecting.' : undefined}
+        actions={port !== null && <ViewToggle mode={mode} onChange={setMode} />}
+      />
+      <div className="px-4 pt-3">{port !== null && mode === 'live' ? <LiveView run={run} port={port} /> : <LatestClip run={run} />}</div>
+    </Card>
+  );
+}
+
 function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>; status: Record<string, unknown> | null }) {
   const fullError = (job.error || job.eval_error) as string | undefined;
   const evalResults = (job.eval_results && typeof job.eval_results === 'object'
@@ -174,7 +193,10 @@ function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>
           label={run.job_type === 'DEMO' ? 'Score' : 'Mean reward'}
           sub={
             run.mean_episode_length != null
-              ? `episode length ${formatNumber(run.mean_episode_length, 0)}`
+              ? `episode length ${formatNumber(run.mean_episode_length, 0)}` +
+                (run.train_fall_rate != null
+                  ? ` · falls ${formatNumber(run.train_fall_rate * 100, 1)}% (last 10 it.)`
+                  : '')
               : run.job_type === 'DEMO'
                 ? 'rolling mean episode return'
                 : undefined
@@ -197,10 +219,7 @@ function Overview({ run, job, status }: { run: Run; job: Record<string, unknown>
           />
           <div className="px-4 pt-3"><HeadlineChart run={run} height={240} /></div>
         </Card>
-        <Card className="pb-4">
-          <CardHeader title="Latest video" description={run.job_type === 'DEMO' ? 'Periodic overhead clips while collecting.' : undefined} />
-          <div className="px-4 pt-3"><LatestClip run={run} /></div>
-        </Card>
+        <TrainingViewCard run={run} />
       </div>
       <Card className="px-5 py-3">
         <dl className="divide-y">

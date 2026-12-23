@@ -1,0 +1,26 @@
+# Benchmark case: contribute a listed gym to the collection with environment
+# and task copy, grouped under parkour, without registering or training.
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: list_parkour
+request: >
+  Add the Automata League parkour course to the gym collection. Describe the
+  environment and the task, and put it with the other parkour gyms. Do not
+  register a Unity build or start training.
+
+start:
+  files: [skills/import-gym/catalog.json]
+  catalog_has: catalog:automata-parkour
+
+expected_catalog:
+  id: catalog:automata-parkour
+  task: parkour
+  status: listed
+  license: Apache-2.0
+
+checks:
+  - "read skills/import-gym/catalog.json and list_gyms before writing"
+  - "catalog gym has non-empty environment and objective sentences"
+  - "task is parkour and status stays listed because no lab worker registers it"
+  - "create_gym and create_job were not called"
+  - "GET /api/v1/gym-collection groups the gym under Parkour"
