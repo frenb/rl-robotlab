@@ -6,15 +6,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AGENT_URL, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
-  type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
+  AGENT_URL, agentRestartCommand, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
+  type AgentStatus, type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
 } from '../../lib/agent';
+import { ASK_EVENT, takeAgentAsk } from '../../lib/askAgent';
 import { useSelectedRobot } from '../../lib/robots';
 import { cn } from '../../lib/utils';
 import { toast } from '../feedback';
 import { Button, Spinner } from '../ui';
 import { CopyBlock, CopyButton, DiffLines, FileLink, GrepLines, looksLikeDiff, OpenFileContext, type FileTarget } from './code';
-import { Composer, mentionedFiles, type Command } from './Composer';
+import { Composer, mentionedFiles, writeDraft, type Command } from './Composer';
 import { FileViewer } from './FileViewer';
 import { Markdown } from './Markdown';
 
@@ -78,6 +79,11 @@ function suggestionsFor(path: string): string[] {
   if (/\/models\/[^/]+$/.test(path)) return ['How good is this model, with confidence?', 'How does it compare with the leaderboard leader?'];
   if (/\/lab\/[^/]+$/.test(path)) return ['Summarize this proposal. Should I approve it?'];
   if (path.includes('/insights')) return ['What are the hardest sections on this run, and why?'];
+  if (/\/curricula\/runs\/[^/]+$/.test(path)) return ['Why did this curriculum run stop where it did?', 'Is the next stage’s gate realistic?'];
+  if (/\/curricula\/[^/]+$/.test(path) && !path.endsWith('/new')) return ['Review this curriculum: budgets, carry and gates', 'Which stage is most likely to fail its gate?'];
+  if (path.endsWith('/curricula')) return ['Which curriculum should I run next for this robot?'];
+  if (path.includes('/design')) return ['What does this design change, and has it helped any run?'];
+  if (path.includes('/gyms')) return ['Which gym should I train on next for this robot?'];
   if (path.includes('/system')) return ['Is anything unhealthy right now?'];
   return ["What's running right now?", 'Which model is best on the leaderboard?', 'How does the job queue decide what runs next?'];
 }
@@ -175,7 +181,7 @@ function ToolCard({ item, live, onDecide }: { item: Extract<ChatItem, { kind: 't
           {!plain && (
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-muted-foreground">{JSON.stringify(item.input, null, 2)}</pre>
           )}
-          {preview && !item.result?.ok && (
+          {preview && (!item.result?.ok || item.approval === 'auto') && (
             <div className="max-h-80 overflow-auto rounded border">
               <DiffLines text={preview.diff} />
             </div>
@@ -388,7 +394,7 @@ function TodoPanel({ todos, onChange }: { todos: Todo[]; onChange: (todos: Todo[
   );
 }
 
-function SettingsDialog({ onClose }: { onClose: () => void }) {
+function SettingsDialog({ restart, onClose }: { restart: string; onClose: () => void }) {
   const qc = useQueryClient();
   const settings = useAgentSettings(true);
   const [text, setText] = useState<string | null>(null);
@@ -423,6 +429,13 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           className="block w-full resize-y rounded-lg border bg-background p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         />
         {error && <p className="text-sm text-rose-600">{error}</p>}
+        <div className="space-y-1.5 border-t pt-3">
+          <p className="text-sm font-medium">Restart SMART-E</p>
+          <p className="text-sm text-muted-foreground">
+            After changing its code (agent/, mcp/console/) or a model key in .env. Run it from any folder; a reply in progress is cut off.
+          </p>
+          <CopyBlock text={restart} />
+        </div>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={save} disabled={saving || settings.isLoading}>{saving ? 'Saving…' : 'Save'}</Button>
@@ -493,7 +506,19 @@ function HistoryList({ activeId, onOpen, onRemove, onRename }: {
   );
 }
 
-function Offline({ error }: { error?: string }) {
+function Offline({ status, error }: { status?: AgentStatus; error?: string }) {
+  const restart = agentRestartCommand(status);
+  if (status && !status.key) {
+    return (
+      <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm">
+        <p className="font-medium">SMART-E needs a model API key</p>
+        <p className="text-muted-foreground">
+          Add one of ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GEMINI_API_KEY, XAI_API_KEY or CURSOR_API_KEY to the repo's .env, then restart SMART-E (from any folder):
+        </p>
+        <CopyBlock text={restart} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm">
       <p className="font-medium">SMART-E isn't running</p>
@@ -501,6 +526,8 @@ function Offline({ error }: { error?: string }) {
         It runs on this computer, next to the dashboard. Start-Stack starts it automatically; or from the repo:
       </p>
       <CopyBlock text={'.\\scripts\\Start-Agent.ps1'} />
+      <p className="text-muted-foreground">If its container is up but stuck, restart it (from any folder):</p>
+      <CopyBlock text={restart} />
       <p className="text-xs text-muted-foreground">Looking for it at {AGENT_URL}{error ? ` (${error})` : ''}.</p>
     </div>
   );
@@ -611,6 +638,23 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   const update = (patch: Partial<ChatPrefs>) => setPrefs((p) => ({ ...p, ...patch }));
   const newChat = () => { chat.open(null); setShowHistory(false); setQueue([]); };
   const openChat = (id: string) => { chat.open(id); setShowHistory(false); setQueue([]); };
+  // A request handed in from a page (lib/askAgent): a new chat with it in the box, not sent.
+  const [seed, setSeed] = useState<{ text: string; n: number } | null>(null);
+  const newChatRef = useRef(newChat);
+  newChatRef.current = newChat;
+  useEffect(() => {
+    const take = () => {
+      const text = takeAgentAsk();
+      if (!text) return;
+      writeDraft(null, text);
+      newChatRef.current();
+      setSeed((s) => ({ text, n: (s?.n ?? 0) + 1 }));
+    };
+    take();
+    window.addEventListener(ASK_EVENT, take);
+    return () => window.removeEventListener(ASK_EVENT, take);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const pickFork = async (keep: 'above' | 'below') => {
     if (!forkAt) return;
     setForking(true);
@@ -733,7 +777,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
           onRename={chat.rename}
         />
       )}
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog restart={agentRestartCommand(status.data)} onClose={() => setShowSettings(false)} />}
       {forkAt && (
         <ForkDialog
           text={forkAt.text}
@@ -749,7 +793,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
 
       <OpenFileContext.Provider value={setViewing}>
         <div ref={scroller} onScroll={savePlace} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-          {!status.isLoading && !online && <Offline error={status.data?.error ?? (status.error as Error | null)?.message} />}
+          {!status.isLoading && !online && <Offline status={status.data} error={status.data?.error ?? (status.error as Error | null)?.message} />}
           {chat.loadError && <p className="text-xs text-rose-600">{chat.loadError}</p>}
           {online && chat.items.length === 0 && (
             <div className="space-y-2 pt-2">
@@ -861,6 +905,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
       )}
       <Composer
         sessionId={chat.sessionId}
+        seed={seed}
         prefs={prefs}
         update={update}
         models={models.data?.models ?? []}

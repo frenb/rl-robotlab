@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet } from '@tanstack/react-router';
 import {
-  Activity, Bot, Box, FlaskConical, GitCompareArrows, Home, Layers, Moon, Palette, Server, Sparkles, Sun, Trophy, Waypoints,
+  Activity, Bot, Box, FlaskConical, GitCompareArrows, Home, Layers, Moon, Palette, Search, Server, Sparkles, Sun, Trophy, Waypoints,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { api, keys } from '../lib/api';
@@ -9,7 +9,9 @@ import { setLabToken } from '../lib/agent';
 import { useLiveStatus } from '../lib/live';
 import { robotTone, useRobots, useSelectedRobot } from '../lib/robots';
 import { cn } from '../lib/utils';
+import { ASK_EVENT } from '../lib/askAgent';
 import { AgentPanel } from './agent/AgentPanel';
+import { CommandPalette } from './CommandPalette';
 import { FeedbackHost } from './feedback';
 import { Badge } from './ui';
 
@@ -120,8 +122,17 @@ function useAgentOpen(): [boolean, (open: boolean) => void] {
         });
       }
     };
+    // askAgent() from a page opens the panel; the panel itself picks up the request.
+    const onAsk = () => {
+      localStorage.setItem('agentOpen', '1');
+      setOpen(true);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener(ASK_EVENT, onAsk);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(ASK_EVENT, onAsk);
+    };
   }, []);
   return [open, set];
 }
@@ -152,6 +163,20 @@ export function AppShell() {
   useEffect(() => {
     if (agentOpen) setAgentMounted(true);
   }, [agentOpen]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    // Capture phase, so a focused widget can't swallow it first; KeyK matches the physical key on any layout.
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat) return;
+      if (e.code !== 'KeyK' && e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setPaletteOpen((o) => !o);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  const pages = NAV.filter((item) => god || item.to !== '/system');
   return (
     <div className="flex h-full">
       <aside className="flex w-14 shrink-0 flex-col gap-5 overflow-y-auto border-r bg-sidebar py-4 lg:w-60">
@@ -182,6 +207,15 @@ export function AppShell() {
         <RobotSwitcher />
         <div className="mt-auto flex flex-col gap-3 px-2 lg:px-3">
           <button
+            onClick={() => setPaletteOpen(true)}
+            title="Go to a page, run, model or curriculum (Ctrl+K)"
+            className="flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="hidden flex-1 text-left lg:inline">Go to…</span>
+            <kbd className="hidden rounded border px-1 font-mono text-[10px] text-muted-foreground lg:inline">Ctrl K</kbd>
+          </button>
+          <button
             onClick={() => setAgentOpen(!agentOpen)}
             title="SMART-E (Ctrl+/)"
             className={cn(
@@ -203,6 +237,7 @@ export function AppShell() {
         {session?.enabled && !session.authenticated ? <SignIn /> : <Outlet />}
       </main>
       {agentMounted && <AgentPanel hidden={!agentOpen} onClose={() => setAgentOpen(false)} />}
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} pages={pages} />
       <FeedbackHost />
     </div>
   );

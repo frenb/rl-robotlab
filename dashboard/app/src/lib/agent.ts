@@ -24,6 +24,19 @@ export interface AgentStatus {
   tools: number;
   mcp: 'ok' | 'error';
   error?: string;
+  /** `docker compose -p <project> restart agent` for the stack this bridge runs in. */
+  restart?: string;
+}
+
+const RESTART_KEY = 'agentRestart';
+
+/** How to restart SMART-E: the command the bridge last reported (it knows its compose project), else the default install's. */
+export function agentRestartCommand(status?: AgentStatus): string {
+  if (status?.restart) {
+    if (localStorage.getItem(RESTART_KEY) !== status.restart) localStorage.setItem(RESTART_KEY, status.restart);
+    return status.restart;
+  }
+  return localStorage.getItem(RESTART_KEY) || 'docker compose -p rl-robotlab restart agent';
 }
 
 /** One setting a model offers (effort, context, fast...), from Cursor's catalog or the Anthropic API. */
@@ -63,6 +76,7 @@ export interface ChatPrefs {
   /** Chosen value per model option id; options a model doesn't have are ignored. */
   params: Record<string, string>;
   web: boolean;
+  /** Agent mode: tools that change things run without asking, code edits included (not shell or PRs). */
   autoRun: boolean;
 }
 

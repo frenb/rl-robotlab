@@ -5,6 +5,8 @@ import { compareSearch } from './ComparePage';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CurriculumStatusBadge } from '../components/curricula/CurriculumBits';
 import { confirmDialog, toast } from '../components/feedback';
+import { Lineage } from '../components/Lineage';
+import { NextSteps } from '../components/NextSteps';
 import { LogsTab } from '../components/run/LogsTab';
 import { LatestClip, MediaTab } from '../components/run/MediaTab';
 import { LiveView, useLivePort, useViewMode, ViewToggle } from '../components/run/LiveView';
@@ -13,6 +15,7 @@ import { RunActions } from '../components/run/RunActions';
 import { PhaseBadge, RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
 import { api, keys, type CurriculumRunInfo, type Run } from '../lib/api';
+import { useRecordRecent } from '../lib/recent';
 import { useRobots, useSelectedRobot } from '../lib/robots';
 import { robotUi } from '../robots';
 import { cn, formatNumber, runDuration, shortId } from '../lib/utils';
@@ -313,13 +316,18 @@ export function RunPage() {
   const [selectedRobot] = useSelectedRobot();
   const { data: robotsData } = useRobots();
   const navigate = useNavigate();
+  const { data, isLoading, error } = useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
+  const runRobot = data?.run.robot;
+  // Switching robot keeps the run open when it is that robot's (or "All robots"); another robot goes to its run list.
   const prevRobot = useRef(selectedRobot);
   useEffect(() => {
     if (prevRobot.current === selectedRobot) return;
     prevRobot.current = selectedRobot;
+    if (!selectedRobot || selectedRobot === runRobot) return;
     navigate({ to: '/runs' });
-  }, [selectedRobot, navigate]);
-  const { data, isLoading, error } = useQuery({ queryKey: keys.run(runId), queryFn: () => api.run(runId) });
+  }, [selectedRobot, runRobot, navigate]);
+  const shown = data?.run;
+  useRecordRecent(shown ? { kind: 'run', id: shown.id, label: runTitle(shown), sub: `${shown.robot} · ${typeLabel(shown.job_type)} · ${(shown.status ?? '').toLowerCase()}` } : null);
 
   if (isLoading) return <div className="grid place-items-center py-24"><Spinner /></div>;
   if (error || !data) {
@@ -352,6 +360,7 @@ export function RunPage() {
                 </span>
               )}
             </div>
+            <Lineage run={run} current="run" downstream={false} className="mt-3" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -382,6 +391,7 @@ export function RunPage() {
                 <Layers className="h-4 w-4" /> Insights
               </Link>
             )}
+            <NextSteps run={run} />
             <RunActions run={run} />
           </div>
         </div>

@@ -6,7 +6,7 @@ import { streamMessage } from './llm.js';
 import { cursorSelection, modelInfo, requestParams, resolveModel } from './models.js';
 import { streamChat } from './openai.js';
 import { loadSettings } from './settings.js';
-import { fileForViewer, previewChange } from './workspace.js';
+import { EDIT_TOOLS, fileForViewer, previewChange } from './workspace.js';
 import { jobUpdates, noteContext, noteJobs, updatesBlock, watchedJobs } from './jobs.js';
 import { GOD_TOOLS, PRODUCTION_TOOLS, roleNote, toolsForRole } from './role.js';
 
@@ -26,7 +26,7 @@ export const MODES = ['agent', 'ask', 'plan'];
 const HIDDEN_USER_TEXT = new RegExp(`^<(${CONTEXT_TAG}|${FILE_TAG}|${SUMMARY_TAG})[\\s>]`);
 
 const MODE_NOTES = {
-  agent: 'Mode: Agent. Use any tool; the ones that change things wait for approval unless the user turned on auto-run. Code edits (edit_file, write_file, delete_file) and host shell (run_command) always wait for approval.',
+  agent: 'Mode: Agent. Use any tool; the ones that change things wait for approval unless the user turned on auto-run, which covers code edits (edit_file, write_file, delete_file) too. Host shell (run_command) and pull requests always wait for approval.',
   ask: "Mode: Ask. Only read-only tools are available. Answer and explain; don't propose to run or change anything unless asked how.",
   plan: 'Mode: Plan. Only read-only tools are available. Investigate first, then reply with a concrete, numbered plan: what to change or run, in what order, which files, jobs or designs it touches, and how to check it worked. Track the steps with todo_write. Don\'t carry the plan out; the user switches to Agent mode for that.',
 };
@@ -455,8 +455,12 @@ export function cleanTodos(todos) {
 /** Run one tool call the model asked for: approval when needed, the to-do list, or the tool itself. */
 async function runTool(call, { session, byName, tools, emit, approve, signal }) {
   const tool = byName.get(call.name);
-  const preview = tool?.alwaysAsk ? previewChange(call.name, call.input) : null;
-  const gated = needsApproval(tool) && !preview?.error && (tool?.alwaysAsk || !(session.autoRun && session.mode === 'agent'));
+  // Auto-run (Agent mode) approves every change, code edits included; alwaysAsk tools (shell, PRs) always ask.
+  // Edits always get a preview: it carries the diff to the panel and fails an edit that can't apply.
+  const edit = Boolean(tool) && EDIT_TOOLS.has(call.name);
+  const preview = tool?.alwaysAsk || edit ? previewChange(call.name, call.input) : null;
+  const auto = session.mode === 'agent' && Boolean(session.autoRun);
+  const gated = needsApproval(tool) && !preview?.error && (tool?.alwaysAsk || !auto);
   emit({ type: 'tool_call', id: call.id, name: call.name, input: call.input, approval: gated ? 'pending' : 'auto', ...(preview && !preview.error ? { preview } : {}) });
   let out;
   if (GOD_TOOLS.has(call.name) && !session.godMode) {

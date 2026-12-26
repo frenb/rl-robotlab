@@ -6,14 +6,16 @@ import { CurriculumRunsTable } from '../components/curricula/CurriculumRunsTable
 import { StageEditor } from '../components/curricula/StageEditor';
 import { confirmDialog, toast } from '../components/feedback';
 import { Modal } from '../components/Modal';
-import { RobotBadge } from '../components/RunBits';
+import { RobotBadge, runTitle } from '../components/RunBits';
 import { Badge, Button, Card, Empty, Field, Input, Select, Spinner, Textarea } from '../components/ui';
-import { api, ApiError, keys, type CurriculumCaps, type Stage } from '../lib/api';
+import { api, ApiError, keys, type CurriculumCaps, type Run, type Stage } from '../lib/api';
+import { useRecordRecent } from '../lib/recent';
 import { robotName, useRobots } from '../lib/robots';
-import { cn } from '../lib/utils';
+import { cn, shortId } from '../lib/utils';
 import { useCurriculumCaps } from './CurriculaPage';
 
-export interface CurriculumSearch { robot?: string; from?: string }
+/** from: copy a curriculum. from_run: start one that continues a run (its gym, designs and latest checkpoint). */
+export interface CurriculumSearch { robot?: string; from?: string; from_run?: string }
 
 interface Draft { name: string; description: string; stages: Stage[] }
 
@@ -26,6 +28,23 @@ function newStage(i: number): Stage {
 
 function firstStage(defaultGym: string | null): Stage {
   return { name: 'Stage 1', ...(defaultGym ? { gym: defaultGym } : {}), budget: 1000, init: 'none' };
+}
+
+/** A new curriculum that carries on from a run: its gym, designs and budget, warm-started from its latest checkpoint. */
+function draftFromRun(run: Run, modelId: string | null): Draft {
+  const stage: Stage = {
+    name: modelId ? 'Continue' : 'Stage 1',
+    ...(run.gym_id ? { gym: run.gym_id } : {}),
+    ...(run.reward_design_id ? { reward_design_id: run.reward_design_id } : {}),
+    ...(run.experiment_design_id ? { experiment_design_id: run.experiment_design_id } : {}),
+    budget: run.budget && run.budget > 0 ? Math.round(run.budget) : 1000,
+    init: modelId ? `model:${modelId}` : 'none',
+  };
+  return {
+    name: `${runTitle(run)} → next`.slice(0, 160),
+    description: `Continues run ${shortId(run.id)}${modelId ? ` from checkpoint ${shortId(modelId)}` : ''}. Add the stages that build on it.`,
+    stages: [stage],
+  };
 }
 
 /** "stage 2 (Jump): gym is required" -> stage 1 gets "gym is required". */
@@ -49,20 +68,38 @@ export function CurriculumPage() {
   const sourceId = isNew ? search.from : curriculumId;
   const { data: caps } = useCurriculumCaps();
   const source = useQuery({ queryKey: keys.curriculum(sourceId ?? ''), queryFn: () => api.curriculum(sourceId!), enabled: !!sourceId });
+  const fromRunId = isNew && !search.from ? search.from_run : undefined;
+  const fromRun = useQuery({
+    queryKey: ['curricula', 'from-run', fromRunId ?? ''],
+    enabled: !!fromRunId,
+    queryFn: async () => {
+      const [detail, models] = await Promise.all([api.run(fromRunId!), api.models({ run: fromRunId!, limit: 1 })]);
+      return { run: detail.run, modelId: models.items[0]?.id ?? null };
+    },
+  });
+  const opened = !isNew ? source.data?.curriculum : undefined;
+  useRecordRecent(opened ? {
+    kind: 'curriculum', id: curriculumId, label: opened.name ?? 'Curriculum',
+    sub: `${opened.robot} · ${opened.authored?.length ?? 0} stage${opened.authored?.length === 1 ? '' : 's'}`,
+  } : null);
 
-  if (sourceId && source.isLoading) return <div className="grid place-items-center py-24"><Spinner /></div>;
+  if ((sourceId && source.isLoading) || (fromRunId && fromRun.isLoading)) return <div className="grid place-items-center py-24"><Spinner /></div>;
   if (sourceId && source.error) {
     return <div className="p-8"><Empty title="Couldn't load the curriculum">{(source.error as Error).message}</Empty></div>;
   }
+  if (fromRunId && fromRun.error) {
+    return <div className="p-8"><Empty title="Couldn't load the run to start from">{(fromRun.error as Error).message}</Empty></div>;
+  }
   const cur = source.data?.curriculum;
-  const robot = cur?.robot ?? search.robot ?? Object.entries(caps?.robots ?? {}).find(([, c]) => c.enabled)?.[0];
+  const seedRun = fromRun.data?.run;
+  const robot = cur?.robot ?? seedRun?.robot ?? search.robot ?? Object.entries(caps?.robots ?? {}).find(([, c]) => c.enabled)?.[0];
   if (!caps || !robot) return <div className="grid place-items-center py-24"><Spinner /></div>;
   const initial: Draft | null = cur
     ? { name: isNew ? `${cur.name ?? 'Curriculum'} (copy)` : cur.name ?? '', description: cur.description, stages: cur.authored }
-    : null;
+    : seedRun ? draftFromRun(seedRun, fromRun.data?.modelId ?? null) : null;
   return (
     <Editor
-      key={`${curriculumId}:${cur?.version ?? 0}:${robot}`}
+      key={`${curriculumId}:${cur?.version ?? 0}:${robot}:${fromRunId ?? ''}`}
       id={isNew ? null : curriculumId}
       robot={robot}
       caps={caps.robots[robot]}

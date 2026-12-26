@@ -1,9 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Copy, Info } from 'lucide-react';
+import { Copy, Info, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CellTip, ColorScale, WeaknessCanvas } from '../components/insights/WeaknessCanvas';
 import { toast } from '../components/feedback';
+import { Lineage } from '../components/Lineage';
+import { weakSpotsPrompt } from '../components/NextSteps';
+import { askAgent } from '../lib/askAgent';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Badge, Button, Card, CardHeader, Empty, Field, Input, Select, Spinner } from '../components/ui';
 import { api, insightsApi, keys, type GateStats, type WeaknessCell, type WeaknessLayer, type WeaknessMap } from '../lib/api';
@@ -207,6 +210,7 @@ function Slider({ label, value, min, max, step, onChange, format }: {
 function RunHeader({ data, fetching }: { data: WeaknessMap; fetching: boolean }) {
   const m = data.map;
   return (
+    <div className="flex flex-col gap-2">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {data.run ? (
         <>
@@ -227,6 +231,15 @@ function RunHeader({ data, fetching }: { data: WeaknessMap; fetching: boolean })
       <span>· {formatNumber(data.episodes)} episodes</span>
       {m && <span>· {formatNumber(m.crashed_episodes)} crashed, {formatNumber(m.goal_episodes)} reached a goal</span>}
       {fetching && <Spinner className="h-3 w-3" />}
+    </div>
+    {data.run && (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Lineage run={data.run} current="insights" />
+        <Button size="sm" onClick={() => askAgent(weakSpotsPrompt(data.run!))} title="SMART-E drafts the next step from these hotspots; you review and send it">
+          <Sparkles className="h-3.5 w-3.5 text-primary" /> Fix these weak spots…
+        </Button>
+      </div>
+    )}
     </div>
   );
 }

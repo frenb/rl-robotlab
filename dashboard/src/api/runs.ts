@@ -104,6 +104,13 @@ function objectIdIso(id: any): string | null {
   return /^[0-9a-f]{24}$/i.test(hex) ? new Date(parseInt(hex.slice(0, 8), 16) * 1000).toISOString() : null;
 }
 
+/** The job's gym id; model jobs (EVAL, EXPORT, VIDEO) of mjlab robots only stamp the task, whose gym is <robot>:<task>. */
+function gymIdOf(ctx: Context, job: any): string | null {
+  if (job.gym_id) return String(job.gym_id);
+  const robot = robotOf(job);
+  return job.task_id && isMjlab(ctx, robot) ? `${robot}:${job.task_id}` : null;
+}
+
 export function summarize(ctx: Context, job: any) {
   return {
     id: String(job._id),
@@ -120,10 +127,15 @@ export function summarize(ctx: Context, job: any) {
     percent_complete: typeof job.percent_complete === 'number' ? job.percent_complete : null,
     iteration: iteration(ctx, job),
     budget: budget(job),
+    gym_id: gymIdOf(ctx, job),
     gym_name: job.gym_name || null,
     task_id: job.task_id || null,
+    /** Ids behind the names, so pages can link a run to what it was built from (app Lineage). */
+    reward_design_id: job.reward_design_id ? String(job.reward_design_id) : null,
     reward_design_name: job.reward_design_name || null,
+    experiment_design_id: job.experiment_design_id ? String(job.experiment_design_id) : null,
     experiment_design_name: job.experiment_design_name || null,
+    curriculum_id: job.curriculum_id ? String(job.curriculum_id) : null,
     curriculum_name: job.curriculum_name || null,
     curriculum_stage_name: job.curriculum_stage_name || null,
     mean_reward: typeof job.mean_reward === 'number' ? job.mean_reward : null,
@@ -133,6 +145,8 @@ export function summarize(ctx: Context, job: any) {
     error: lastLine(job.error || job.eval_error),
     curriculum_run_id: job.curriculum_run_id ? String(job.curriculum_run_id) : null,
     cloned_from: job.cloned_from ? String(job.cloned_from) : null,
+    /** EVAL / EXPORT / VIDEO of a model: the training run that made it. */
+    source_job_id: job.source_job_id ? String(job.source_job_id) : null,
     actions: actionsFor(job.status || null),
     deletable: DELETABLE.indexOf(job.status) >= 0,
   };

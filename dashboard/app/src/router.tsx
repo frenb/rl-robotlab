@@ -108,7 +108,7 @@ const curriculum = createRoute({
   getParentRoute: () => root,
   path: '/curricula/$curriculumId',
   component: CurriculumPage,
-  validateSearch: (s: Record<string, unknown>): CurriculumSearch => ({ robot: str(s.robot), from: str(s.from) }),
+  validateSearch: (s: Record<string, unknown>): CurriculumSearch => ({ robot: str(s.robot), from: str(s.from), from_run: str(s.from_run) }),
 });
 const curriculumRun = createRoute({ getParentRoute: () => root, path: '/curricula/runs/$runId', component: CurriculumRunPage });
 

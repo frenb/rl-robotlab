@@ -22,7 +22,7 @@ function readDraft(id: string | null) {
   }
 }
 
-function writeDraft(id: string | null, text: string) {
+export function writeDraft(id: string | null, text: string) {
   try {
     const all = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}') as Record<string, string>;
     if (text) all[draftId(id)] = text;
@@ -69,8 +69,10 @@ function Pill({ value, onChange, options, title, className }: {
   );
 }
 
-export function Composer({ sessionId, prefs, update, models, defaultModel, online, busy, queued, sendingNow, onSubmit, onSendNow, onStop, onUnqueue, onSendQueuedNow, commands, onError }: {
+export function Composer({ sessionId, prefs, update, models, defaultModel, online, busy, queued, sendingNow, onSubmit, onSendNow, onStop, onUnqueue, onSendQueuedNow, commands, onError, seed }: {
   sessionId: string | null;
+  /** Text handed in from a page (askAgent); a new n puts it in the box. */
+  seed?: { text: string; n: number } | null;
   prefs: ChatPrefs;
   update: (patch: Partial<ChatPrefs>) => void;
   models: AgentModel[];
@@ -103,6 +105,15 @@ export function Composer({ sessionId, prefs, update, models, defaultModel, onlin
     setImages([]);
   }, [sessionId]);
   useEffect(() => { writeDraft(draftFor.current, draft); }, [draft]);
+  // After the session effect above, so a seed that arrives with a new chat wins.
+  useEffect(() => {
+    if (!seed) return;
+    setDraft(seed.text);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(seed.text.length, seed.text.length);
+    });
+  }, [seed?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const modelId = prefs.model || defaultModel;
   const model = models.find((m) => m.id === modelId);
@@ -283,7 +294,7 @@ export function Composer({ sessionId, prefs, update, models, defaultModel, onlin
           </button>
           {prefs.mode === 'agent' && (
             <button
-              title={prefs.autoRun ? 'Auto-run is on: tools that change things run without asking (code edits still ask)' : 'Auto-run is off: tools that change things wait for your approval'}
+              title={prefs.autoRun ? 'Auto-run is on: changes run without asking, code edits included (their diffs stay in the chat); shell commands and PRs still ask' : 'Auto-run is off: every change, code edits included, waits for your approval'}
               onClick={() => update({ autoRun: !prefs.autoRun })}
               className={cn('grid h-6 w-6 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted', prefs.autoRun && 'bg-amber-500/20 text-amber-600 dark:text-amber-400')}
             >
