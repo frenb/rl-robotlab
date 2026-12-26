@@ -24,6 +24,11 @@ else
   echo "warning: could not find the repo's host path; compose tools will mount the wrong folders on recreate" >&2
 fi
 
+# The compose project this container belongs to; the chat panel shows
+# `docker compose -p <project> restart agent`, which works from any folder.
+project=$(docker inspect "$(hostname)" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true)
+if [ -n "$project" ]; then export LAB_COMPOSE_PROJECT="$project"; fi
+
 if [ -n "$GH_TOKEN" ]; then gh auth setup-git >/dev/null 2>&1 || true; fi
 
 exec node /lab/agent/src/server.js

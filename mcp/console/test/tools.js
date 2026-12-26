@@ -42,7 +42,7 @@ if (missing.length || undocumented.length) {
 }
 
 {
-  const { restartBlocks, serviceRobots, stackCompose, carTestTarget } = await import('../src/tools/services.js');
+  const { agentRestartCommand, restartBlocks, serviceRobots, stackCompose, carTestTarget } = await import('../src/tools/services.js');
   const assert = (await import('node:assert/strict')).default;
   const jobs = [{ _id: 'j1', robot: 'qmini', status: 'IN_PROGRESS' }, { _id: 'j2', status: 'IN_PROGRESS' }, { _id: 'j3', robot: 'go1', status: 'DONE' }];
   const map = { 'qmini-trainer': 'qmini', 'go1-trainer': 'go1' };
@@ -50,6 +50,9 @@ if (missing.length || undocumented.length) {
   assert.deepEqual(Object.keys(blocks).sort(), ['mongo', 'qmini-trainer', 'ros-server-1']);
   assert.match(blocks['qmini-trainer'], /job j1/);
   assert.match(blocks['ros-server-1'], /job j2 \(roboracer\)/);
+  assert.equal(agentRestartCommand('rl-roboracer'), 'docker compose -p rl-roboracer restart agent');
+  assert.equal(agentRestartCommand(''), 'docker compose -p rl-robotlab restart agent');
+  assert.ok(restartBlocks(['agent'], [], {}).agent.endsWith(`${agentRestartCommand()}.`));
   assert.deepEqual(serviceRobots({ services: {
     'duck-trainer': { environment: { ROBOT_TYPE: 'microduck', DATABASE_NAME: 'robotaxi' } },
     'qmini-trainer': { environment: ['ROBOT_TYPE=qmini'] },
