@@ -15,8 +15,9 @@
 // refuses to write a snapshot that still names a path on this machine.
 //
 // Left out: the per-step training telemetry in `logs` (~130 GB; only the car's
-// weakness map reads it), checkpoints, SMART-E chats and research, and
-// machine-local state (runner tokens, live services, the audit trail).
+// weakness map reads it), checkpoints, SMART-E chats and research,
+// machine-local state (runner tokens, live services, the audit trail), and
+// the installer's first job and smoke tests with their models and files.
 //
 // Media archives are tars of one robot's files from one month (by mtime),
 // at most CHUNK_BYTES each, named by a hash of their file list. A later
@@ -62,6 +63,30 @@ const INSTALL_CHECK_JOBS = {
   $or: [{ installer_first_job: true }, { installer_image: { $exists: true } },
     { name: { $regex: '^(installer first job$|install check\\b)', $options: 'i' } }],
 };
+
+// Smoke tests (import-robot checks, short runs of a new gym or pipeline) only
+// showed the publishing machine's plumbing worked, so they are left out the
+// same way, and so are the console tests' mcp-smoke gyms, designs and demos.
+const SMOKE = '\\bsmoke\\b';
+const SMOKE_JOBS = { $or: [{ name: { $regex: SMOKE, $options: 'i' } }, { experiment_design_name: { $regex: SMOKE, $options: 'i' } }] };
+const SMOKE_FIXTURE_FIELD = { gyms: 'name', reward_designs: 'name', experiment_designs: 'name', demos: 'description' };
+
+/**
+ * Whether export leaves RAW out: a job in SKIP_JOBS, a document pointing at
+ * one by job_id (a skipped model is added to SKIP_MODELS), a leaderboard score
+ * of a skipped model, or a smoke fixture. INCLUDE lists jobs, then models,
+ * then leaderboard_scores, so each set is complete before it is read.
+ */
+function leftOut(coll, raw, skipJobs, skipModels) {
+  const jobId = coll === 'jobs' ? String(raw._id) : raw.job_id != null ? String(raw.job_id) : null;
+  if (jobId && skipJobs.has(jobId)) {
+    if (coll === 'models') skipModels.add(String(raw._id));
+    return true;
+  }
+  if (coll === 'leaderboard_scores' && raw.model_id != null && skipModels.has(String(raw.model_id))) return true;
+  const field = SMOKE_FIXTURE_FIELD[coll];
+  return !!field && new RegExp(SMOKE, 'i').test(String(raw[field] || ''));
+}
 
 // Work still under way on the publishing machine would be picked up by the
 // installing machine's workers and engines, so it arrives cancelled.
@@ -209,15 +234,17 @@ async function exportDb(out) {
     const localPaths = [];
     const ship = new Map();
     let cancelled = 0;
-    const skipJobs = new Set((await db.collection('jobs').find(INSTALL_CHECK_JOBS, { projection: { _id: 1 } }).toArray())
-      .map((j) => String(j._id)));
+    const jobsOf = async (query) => (await db.collection('jobs').find(query, { projection: { _id: 1 } }).toArray()).map((j) => String(j._id));
+    const installJobs = await jobsOf(INSTALL_CHECK_JOBS);
+    const smokeJobs = await jobsOf(SMOKE_JOBS);
+    const skipJobs = new Set([...installJobs, ...smokeJobs]);
+    const skipModels = new Set();
     let skipped = 0;
     for (const coll of INCLUDE) {
       if (names.indexOf(coll) === -1) continue;
       counts[coll] = 0;
       for await (const raw of db.collection(coll).find({}).sort({ _id: 1 })) {
-        const jobId = coll === 'jobs' ? String(raw._id) : raw.job_id != null ? String(raw.job_id) : null;
-        if (jobId && skipJobs.has(jobId)) { skipped++; continue; }
+        if (leftOut(coll, raw, skipJobs, skipModels)) { skipped++; continue; }
         const settled = sanitize(coll, raw);
         if (settled !== raw) cancelled++;
         const doc = portable(coll, settled, ship);
@@ -236,7 +263,9 @@ async function exportDb(out) {
     const bytes = fs.statSync(path.join(out, name)).size;
     const docs = Object.values(counts).reduce((a, b) => a + b, 0);
     log(`  database: ${docs} documents from ${Object.keys(counts).length} collections, ${(bytes / 1e6).toFixed(1)} MB (${cancelled} unfinished marked cancelled)`);
-    log(`  installer first jobs left out: ${skipJobs.size} (${skipped} documents)${skipJobs.size ? ': ' + Array.from(skipJobs).join(', ') : ''}`);
+    log(`  installer first jobs left out: ${installJobs.length}${installJobs.length ? ': ' + installJobs.join(', ') : ''}`);
+    log(`  smoke-test jobs left out: ${smokeJobs.length}${smokeJobs.length ? ': ' + smokeJobs.join(', ') : ''}`);
+    log(`  documents left out with them and smoke fixtures: ${skipped}`);
     log(`  gym builds: ${ship.size} used by active gyms, referenced as ${GYMS_ROOT}\\<folder>`);
     const gyms = Array.from(ship.entries()).sort().map(([folder, g]) => ({ folder, ...g }));
     return { asset: { name, kind: 'db', bytes, sha256: await sha256File(path.join(out, name)), documents: docs }, counts, secrets, localPaths, gyms, skipJobs };
@@ -323,7 +352,7 @@ async function cmdExport(a) {
   const ofSkippedJob = (rel) => Array.from(db.skipJobs).some((id) => rel.includes(`job_${id}_`) || path.basename(rel).startsWith(`${id}.`));
   const files = walkMedia();
   const kept = files.filter((f) => !ofSkippedJob(f.rel));
-  if (kept.length !== files.length) log(`  left out ${files.length - kept.length} file(s) of installer first jobs`);
+  if (kept.length !== files.length) log(`  left out ${files.length - kept.length} file(s) of installer first jobs and smoke tests`);
   const chunks = planMedia(kept);
   const assets = [db.asset];
   const upload = [db.asset.name];
@@ -513,4 +542,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { portable, localPathsIn, GYMS_ROOT };
+module.exports = { portable, localPathsIn, leftOut, GYMS_ROOT };
