@@ -54,10 +54,15 @@ export interface Run {
   percent_complete: number | null;
   iteration: number | null;
   budget: number | null;
+  /** Ids behind the names (optional: older servers and some summaries leave them out). */
+  gym_id?: string | null;
   gym_name: string | null;
   task_id: string | null;
+  reward_design_id?: string | null;
   reward_design_name: string | null;
+  experiment_design_id?: string | null;
   experiment_design_name: string | null;
+  curriculum_id?: string | null;
   curriculum_name: string | null;
   curriculum_stage_name: string | null;
   mean_reward: number | null;
@@ -66,6 +71,8 @@ export interface Run {
   error: string | null;
   curriculum_run_id: string | null;
   cloned_from: string | null;
+  /** EVAL / EXPORT / VIDEO of a model: the training run that made it. */
+  source_job_id?: string | null;
   /** What the run's status allows; the server refuses anything else. */
   actions: RunAction[];
   deletable: boolean;

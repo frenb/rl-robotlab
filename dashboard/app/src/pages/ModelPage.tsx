@@ -5,11 +5,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from '../components/feedback';
+import { DesignChip, Lineage } from '../components/Lineage';
 import { EvalDialog } from '../components/models/EvalDialog';
 import { CompatBadge, formatMetric, METRIC_LABELS, ModelFlags, modelTitle, useModelActions } from '../components/models/ModelBits';
 import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Badge, Button, Card, CardHeader, Empty, Spinner, Textarea } from '../components/ui';
 import { api, keys, type ModelDetail } from '../lib/api';
+import { useRecordRecent } from '../lib/recent';
 import { isMjlab, useRobots } from '../lib/robots';
 import { summarize } from '../lib/stats';
 import { cn, formatNumber, shortId, timeAgo } from '../lib/utils';
@@ -213,6 +215,11 @@ export function ModelPage() {
   const { data, isLoading, error } = useQuery({ queryKey: keys.model(modelId), queryFn: () => api.model(modelId) });
   const actions = useModelActions();
   const [evaluating, setEvaluating] = useState(false);
+  const loaded = data?.model;
+  useRecordRecent(loaded ? {
+    kind: 'model', id: loaded.id, label: modelTitle(loaded),
+    sub: [loaded.robot, data?.run ? runTitle(data.run) : null, loaded.reward_design?.name].filter(Boolean).join(' · '),
+  } : null);
 
   if (isLoading) return <div className="grid place-items-center py-24"><Spinner /></div>;
   if (error || !data) {
@@ -240,6 +247,7 @@ export function ModelPage() {
               {model.model_type && <span>{model.model_type}</span>}
               <CopyText text={model.id} label={shortId(model.id)} />
             </div>
+            {run && <Lineage run={run} current="model" className="mt-3" />}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" onClick={() => setEvaluating(true)}><FlaskConical className="h-4 w-4" /> Evaluate</Button>
@@ -380,10 +388,16 @@ export function ModelPage() {
               </Detail>
               <Detail label={mjlab ? 'Task' : 'Course'}>{model.course}</Detail>
               <Detail label="Reward design">
-                {model.reward_design && `${model.reward_design.name ?? model.reward_design.id}${model.reward_design.version ? ` (v${model.reward_design.version})` : ''}`}
+                {model.reward_design && (
+                  <DesignChip kind="reward" id={model.reward_design.id} runId={run?.id}
+                    name={`${model.reward_design.name ?? model.reward_design.id}${model.reward_design.version ? ` (v${model.reward_design.version})` : ''}`} />
+                )}
               </Detail>
               <Detail label="Experiment design">
-                {model.experiment_design && `${model.experiment_design.name ?? model.experiment_design.id}${model.experiment_design.version ? ` (v${model.experiment_design.version})` : ''}`}
+                {model.experiment_design && (
+                  <DesignChip kind="experiment" id={model.experiment_design.id}
+                    name={`${model.experiment_design.name ?? model.experiment_design.id}${model.experiment_design.version ? ` (v${model.experiment_design.version})` : ''}`} />
+                )}
               </Detail>
               <Detail label="Code">{data.git && <span className="font-mono text-xs">{data.git.branch ? `${data.git.branch} @ ` : ''}{data.git.sha.slice(0, 10)}</span>}</Detail>
               <Detail label="Saved">{model.created_at && new Date(model.created_at).toLocaleString()}</Detail>

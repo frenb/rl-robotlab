@@ -78,13 +78,13 @@ function fakeApi(name, input) {
   };
 }
 
-async function turn(name, input, approve) {
+async function turn(name, input, approve, prefs = { autoRun: true }) {
   const realFetch = globalThis.fetch;
   const events = [];
   let asked = 0;
   fakeApi(name, input);
   try {
-    const session = { id: 'e1', messages: [], usage: {}, todos: [], mode: 'agent', autoRun: true };
+    const session = { id: 'e1', messages: [], usage: {}, todos: [], mode: 'agent', ...prefs };
     await runTurn({ session, text: 'change it', tools: workspace, emit: (e) => events.push(e), approve: async () => (asked++, approve) });
   } finally {
     globalThis.fetch = realFetch;
@@ -92,14 +92,32 @@ async function turn(name, input, approve) {
   return { asked, call: events.find((e) => e.type === 'tool_call'), result: events.find((e) => e.type === 'tool_result') };
 }
 
-test('an edit waits for approval with its diff even with auto-run on; declining leaves the file alone', async () => {
+test('with auto-run off, an edit waits for approval with its diff; declining leaves the file alone', async () => {
   const p = scratch('gate.txt', 'keep\n');
-  const { asked, call: c, result } = await turn('edit_file', { path: p, old_string: 'keep', new_string: 'changed' }, false);
+  const { asked, call: c, result } = await turn('edit_file', { path: p, old_string: 'keep', new_string: 'changed' }, false, { autoRun: false });
   assert.equal(asked, 1);
   assert.equal(c.approval, 'pending');
   assert.deepEqual([c.preview.path, c.preview.kind, c.preview.added, c.preview.removed], [p, 'edit', 1, 1]);
   assert.match(c.preview.diff, /^-keep\n\+changed$/m);
   assert.equal(result.ok, false);
+  assert.equal(fs.readFileSync(abs(p), 'utf8'), 'keep\n');
+});
+
+test('with auto-run on, an edit applies without asking and still carries its diff', async () => {
+  const p = scratch('auto.txt', 'keep\n');
+  const { asked, call: c, result } = await turn('edit_file', { path: p, old_string: 'keep', new_string: 'changed' }, false, { autoRun: true });
+  assert.equal(asked, 0);
+  assert.equal(c.approval, 'auto');
+  assert.match(c.preview.diff, /^-keep\n\+changed$/m);
+  assert.equal(result.ok, true);
+  assert.equal(fs.readFileSync(abs(p), 'utf8'), 'changed\n');
+});
+
+test('auto-run only applies edits in Agent mode', async () => {
+  const p = scratch('plan.txt', 'keep\n');
+  const { asked, call: c } = await turn('edit_file', { path: p, old_string: 'keep', new_string: 'changed' }, false, { autoRun: true, mode: 'plan' });
+  assert.equal(asked, 0);
+  assert.notEqual(c?.approval, 'auto');
   assert.equal(fs.readFileSync(abs(p), 'utf8'), 'keep\n');
 });
 

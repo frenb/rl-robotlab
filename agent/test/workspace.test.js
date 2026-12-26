@@ -67,11 +67,11 @@ test('git is read-only', async () => {
   assert.match((await call('git', { args: ['branch', 'new-branch'] })).text, /only list/);
 });
 
-test('only the edit tools change things, and they always ask', async () => {
+test('only the edit tools change things; they follow auto-run rather than always asking', async () => {
   const edits = ['edit_file', 'write_file', 'delete_file'];
   for (const t of await workspace.listTools()) {
     assert.equal(t.annotations.readOnlyHint, !edits.includes(t.name), t.name);
-    assert.equal(Boolean(t.alwaysAsk), edits.includes(t.name), t.name);
+    assert.equal(Boolean(t.alwaysAsk), false, t.name);
   }
 });
 

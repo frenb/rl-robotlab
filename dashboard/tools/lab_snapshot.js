@@ -146,6 +146,13 @@ function sanitize(coll, doc) {
 function portable(coll, doc, ship) {
   const move = (raw) => {
     const p = raw.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+    // Already portable (a machine restored from a snapshot): keep the path,
+    // ship the build from that folder (Publish-LabSnapshot.ps1 expands it).
+    if (p.toLowerCase().startsWith(GYMS_ROOT.toLowerCase() + '\\')) {
+      const parts = p.slice(GYMS_ROOT.length + 1).split(/[\\/]+/).filter(Boolean);
+      if (parts.length !== 2) return null;
+      return { folder: parts[0], source: `${GYMS_ROOT}\\${parts[0]}`, path: `${GYMS_ROOT}\\${parts[0]}\\${parts[1]}` };
+    }
     if (!WIN_PATH.test(p)) return null;
     const parts = p.split(/[\\/]+/).filter(Boolean);
     if (parts.length < 2) return null;

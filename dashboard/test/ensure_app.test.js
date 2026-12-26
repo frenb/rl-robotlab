@@ -11,6 +11,10 @@ const SCRIPT = path.join(__dirname, '..', 'tools', 'ensure_app.js');
 
 function scratchApp(buildScript) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ensure-app-'));
+  // Stands in for dashboard/package.json, which makes the script CommonJS. Without it Node takes
+  // the module type from whatever package.json sits above the temp dir (e.g. a "type": "module"
+  // one at / in the agent container) and the copy fails with "require is not defined".
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'dashboard', private: true, type: 'commonjs' }));
   fs.mkdirSync(path.join(root, 'tools'));
   fs.copyFileSync(SCRIPT, path.join(root, 'tools', 'ensure_app.js'));
   const app = path.join(root, 'app');

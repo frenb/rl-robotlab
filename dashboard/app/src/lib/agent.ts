@@ -76,6 +76,7 @@ export interface ChatPrefs {
   /** Chosen value per model option id; options a model doesn't have are ignored. */
   params: Record<string, string>;
   web: boolean;
+  /** Agent mode: tools that change things run without asking, code edits included (not shell or PRs). */
   autoRun: boolean;
 }
 

@@ -304,7 +304,7 @@ function applyChange(name, args) {
   return `${VERB[kind]} ${rel} (+${added} -${removed})\n${diff}`;
 }
 
-const EDIT_NOTE = ' Every call waits for the user to approve its diff in the panel, even with auto-run on; if they decline, ask what they want instead.';
+const EDIT_NOTE = ' Each call waits for the user to approve its diff in the panel unless they turned on auto-run; if they decline, ask what they want instead.';
 
 const TOOLS = [
   {
@@ -406,13 +406,14 @@ const TOOLS = [
 
 /**
  * The repo's code tools, served like an MCP client so the agent loop treats them the same.
- * The edit tools carry `alwaysAsk`: they wait for approval even with auto-run on.
+ * The edit tools (EDIT_TOOLS) wait for approval unless the chat's auto-run (session.autoRun) is on,
+ * like the console tools that change things. See runTool in agent.js.
  */
 export const workspace = {
   name: 'workspace',
   async listTools() {
     return TOOLS.map(({ name, description, inputSchema, write }) => (write
-      ? { name, description, inputSchema, annotations: { readOnlyHint: false, destructiveHint: true }, alwaysAsk: true }
+      ? { name, description, inputSchema, annotations: { readOnlyHint: false, destructiveHint: true } }
       : { name, description, inputSchema, annotations: { readOnlyHint: true } }));
   },
   async callTool(name, args) {

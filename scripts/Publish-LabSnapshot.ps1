@@ -85,7 +85,13 @@ $result = ($export.Out | Where-Object { $_ -like 'RESULT *' } | Select-Object -L
 $previousFile = Join-Path $Stage 'previous.json'
 $previous = if (Test-Path $previousFile) { Get-Content $previousFile -Raw | ConvertFrom-Json } else { $null }
 $prevGyms = @{}
-if ($previous) { @($previous.assets) | Where-Object { $_.kind -eq 'gym' } | ForEach-Object { $prevGyms[$_.name] = $_ } }
+$prevGymsByFolder = @{}
+if ($previous) {
+    @($previous.assets) | Where-Object { $_.kind -eq 'gym' } | ForEach-Object {
+        $prevGyms[$_.name] = $_
+        if ($_.folder) { $prevGymsByFolder[$_.folder] = $_ }
+    }
+}
 
 # The Unity builds active gyms use, one zip per build folder, named by a hash
 # of the folder's file list so an unchanged build is not zipped or uploaded
@@ -103,8 +109,20 @@ $gymUpload = @()
 Write-Host ''
 Write-Host "Packaging $(@($result.gyms).Count) gym build(s) ..."
 foreach ($g in @($result.gyms)) {
-    if (-not (Test-Path -LiteralPath $g.source)) { throw "gym build $($g.folder) is not at $($g.source)" }
-    $files = @(Get-GymFiles $g.source)
+    # A machine restored from a snapshot names builds under %LOCALAPPDATA%.
+    $source = [Environment]::ExpandEnvironmentVariables($g.source)
+    if (-not (Test-Path -LiteralPath $source)) {
+        # Not on this machine (e.g. one restored from a snapshot without every
+        # build): keep the zip the release already has rather than delete it.
+        if ($prevGymsByFolder.ContainsKey($g.folder)) {
+            Write-Warning "gym build $($g.folder) is not at $source; keeping the published $($prevGymsByFolder[$g.folder].name)"
+            $gymAssets += $prevGymsByFolder[$g.folder]
+        } else {
+            Write-Warning "gym build $($g.folder) is not at $source and the release has no zip of it; the snapshot will not ship it"
+        }
+        continue
+    }
+    $files = @(Get-GymFiles $source)
     $listing = ($files | ForEach-Object { '{0}|{1}|{2}' -f $_.Rel, $_.File.Length, $_.File.LastWriteTimeUtc.Ticks }) -join "`n"
     $sha = [Security.Cryptography.SHA256]::Create()
     $hash = (-join ($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($listing)) | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)

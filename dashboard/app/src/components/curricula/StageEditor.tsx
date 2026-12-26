@@ -1,9 +1,30 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, Plus, Trash2, X } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Copy, ExternalLink, Plus, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { CurriculumCaps, GateCondition, LaunchOptions, Stage } from '../../lib/api';
 import { cn, formatNumber, shortId } from '../../lib/utils';
+import { specIdOf } from '../Lineage';
 import { Badge, Button, Field, Input, Select } from '../ui';
 import { conditionText } from './CurriculumBits';
+
+const OPEN = 'inline-flex items-center gap-0.5 text-xs font-normal text-muted-foreground hover:text-foreground hover:underline';
+
+/** "open" next to a stage's gym or design picker, for the value the stage trains with (inherited included). */
+function OpenLink({ kind, id }: { kind: 'gym' | 'reward' | 'experiment'; id: unknown }) {
+  if (typeof id !== 'string' || !id) return null;
+  const icon = <ExternalLink className="h-3 w-3" />;
+  if (kind === 'gym') return <Link to="/gyms" search={{ gym: id }} className={OPEN} title="Open this gym">open {icon}</Link>;
+  if (kind === 'experiment') {
+    return <Link to="/design/$tab/$itemId" params={{ tab: 'experiments', itemId: id }} search={{}} className={OPEN} title="Open this experiment design">open {icon}</Link>;
+  }
+  const spec = specIdOf(id);
+  // Hand-written reward designs have no page in the app.
+  return spec ? <Link to="/design/$tab/$itemId" params={{ tab: 'specs', itemId: spec }} search={{}} className={OPEN} title="Open the reward spec">open {icon}</Link> : null;
+}
+
+function LabelWithOpen({ text, open }: { text: string; open: ReactNode }) {
+  return <span className="flex items-center justify-between gap-2">{text}{open}</span>;
+}
 
 /** Keys a stage takes from the one before when it leaves them out (model.py INHERITED). */
 const INHERITED = ['gym', 'reward_design_id', 'experiment_design_id', 'budget'] as const;
@@ -136,7 +157,7 @@ export function StageEditor({
             <Field label="Name">
               <Input value={stage.name ?? ''} onChange={(e) => set('name', e.target.value || undefined)} placeholder={`Stage ${index + 1}`} maxLength={80} />
             </Field>
-            <Field label="Gym" hint={first ? undefined : 'Leave on "Same as previous" to keep training the same task.'}>
+            <Field label={<LabelWithOpen text="Gym" open={<OpenLink kind="gym" id={inheritedValue(stages, index, 'gym')} />} />} hint={first ? undefined : 'Leave on "Same as previous" to keep training the same task.'}>
               <Select value={gymValue} onChange={(e) => set('gym', e.target.value === INHERIT ? undefined : e.target.value || undefined)}>
                 {first ? <option value="">Pick a gym…</option> : <option value={INHERIT}>Same as previous ({nameOf(options?.gyms, prevValue('gym'))})</option>}
                 {options?.gyms.map((g) => <option key={g.id} value={g.id}>{g.name}{g.task_id && g.task_id !== g.name ? ` (${g.task_id})` : ''}</option>)}
@@ -159,7 +180,15 @@ export function StageEditor({
               const list = key === 'reward_design_id' ? options?.reward_designs : options?.experiment_designs;
               const v = designValue(key);
               return (
-                <Field key={key} label={key === 'reward_design_id' ? 'Reward design' : 'Experiment design'}>
+                <Field
+                  key={key}
+                  label={(
+                    <LabelWithOpen
+                      text={key === 'reward_design_id' ? 'Reward design' : 'Experiment design'}
+                      open={<OpenLink kind={key === 'reward_design_id' ? 'reward' : 'experiment'} id={inheritedValue(stages, index, key)} />}
+                    />
+                  )}
+                >
                   <Select value={v} onChange={(e) => setDesign(key, e.target.value)}>
                     {!first && <option value={INHERIT}>Same as previous ({nameOf(list, prevValue(key))})</option>}
                     <option value={TASK_DEFAULT}>Task default</option>

@@ -9,6 +9,7 @@ import { Modal } from '../components/Modal';
 import { RobotBadge, StatusBadge } from '../components/RunBits';
 import { Badge, Button, Card, Empty, Progress, Spinner, type Tone } from '../components/ui';
 import { api, keys, type CurriculumResult, type CurriculumRunDetail, type CurriculumRunJob, type Stage } from '../lib/api';
+import { useRecordRecent } from '../lib/recent';
 import { cn, formatDuration, formatNumber, shortId, timeAgo } from '../lib/utils';
 
 type StageState = 'passed' | 'skipped' | 'queued' | 'running' | 'paused' | 'missed' | 'failed' | 'cancelled' | 'pending' | 'not_run';
@@ -182,6 +183,11 @@ export function CurriculumRunPage() {
     queryFn: () => api.curriculumRun(runId),
     refetchInterval: (q) => (['RUNNING', 'CANCEL_REQUESTED'].includes(q.state.data?.run.status ?? '') ? 5000 : false),
   });
+  const shown = data?.run;
+  useRecordRecent(shown ? {
+    kind: 'curriculum_run', id: runId, label: `${shown.curriculum_name ?? 'Curriculum'} · run`,
+    sub: [shown.robot, (shown.status ?? '').toLowerCase()].filter(Boolean).join(' · '),
+  } : null);
   if (isLoading) return <div className="grid place-items-center py-24"><Spinner /></div>;
   if (error || !data) return <div className="p-8"><Empty title="Couldn't load the curriculum run">{(error as Error)?.message}</Empty></div>;
   const run = data.run;
