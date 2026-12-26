@@ -73,14 +73,16 @@ async function readJson(req, limit = 1_000_000) {
 
 const INTERRUPTED = 'interrupted to send a message';
 const STALE_TURN_WAIT_MS = 10_000;
-const NO_KEY = 'Set a model key in .env (ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GEMINI_API_KEY, XAI_API_KEY or CURSOR_API_KEY), then restart the bridge';
+// docker/agent/entrypoint.sh sets the compose project; -p makes the command work from any folder.
+const RESTART = `docker compose -p ${process.env.LAB_COMPOSE_PROJECT || 'rl-robotlab'} restart agent`;
+const NO_KEY = `Set a model key in .env (ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GEMINI_API_KEY, XAI_API_KEY or CURSOR_API_KEY), then restart SMART-E: ${RESTART}`;
 const hasKey = () => Boolean(config.anthropicKey || config.cursorKey || config.openaiKey || config.googleKey || config.xaiKey);
 
 async function status() {
   const cursor = config.cursorKey ? ((await cursorCatalog()).length ? 'ok' : cursorProblem() || 'unavailable') : 'off';
   await listModels();
   const providers = Object.fromEntries(Object.entries(PROVIDERS).map(([api, p]) => [api, p.key() ? providerProblems[api] || 'ok' : 'off']));
-  const base = { model: config.model, key: hasKey(), anthropic: Boolean(config.anthropicKey), cursor, providers, auth: authRequired() };
+  const base = { model: config.model, key: hasKey(), anthropic: Boolean(config.anthropicKey), cursor, providers, auth: authRequired(), restart: RESTART };
   const listed = await tools.listTools();
   const servers = Object.fromEntries([mcp, ...extraServers].map((s) => [s.name, tools.problems[s.name] || `${s.tools.length} tools`]));
   const consoleError = tools.problems[mcp.name];

@@ -49,6 +49,11 @@ async function serviceStates(compose) {
   return rows.map((r) => ({ service: r.Service, container: r.Name, state: r.State, status: r.Status, ...(r.Health ? { health: r.Health } : {}) }));
 }
 
+/** Restarts the chat's own container from any folder (docker/agent/entrypoint.sh sets the project). */
+export function agentRestartCommand(project = process.env.LAB_COMPOSE_PROJECT) {
+  return `docker compose -p ${project || 'rl-robotlab'} restart agent`;
+}
+
 /** Why each service can't be restarted now (protected, or one of its robot's jobs is running), else nothing. */
 export function restartBlocks(services, jobs, map) {
   const blocks = {};
@@ -58,7 +63,7 @@ export function restartBlocks(services, jobs, map) {
       continue;
     }
     if (s === 'agent') {
-      blocks[s] = 'agent runs this chat; restarting it would cut the reply off. Restart it by hand with docker compose restart agent.';
+      blocks[s] = `agent runs this chat; restarting it would cut the reply off. Restart it by hand with ${agentRestartCommand()}.`;
       continue;
     }
     const robot = robotForService(s, map);

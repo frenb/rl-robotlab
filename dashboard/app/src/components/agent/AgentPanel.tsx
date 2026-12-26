@@ -6,8 +6,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AGENT_URL, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
-  type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
+  AGENT_URL, agentRestartCommand, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
+  type AgentStatus, type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
 } from '../../lib/agent';
 import { useSelectedRobot } from '../../lib/robots';
 import { cn } from '../../lib/utils';
@@ -388,7 +388,7 @@ function TodoPanel({ todos, onChange }: { todos: Todo[]; onChange: (todos: Todo[
   );
 }
 
-function SettingsDialog({ onClose }: { onClose: () => void }) {
+function SettingsDialog({ restart, onClose }: { restart: string; onClose: () => void }) {
   const qc = useQueryClient();
   const settings = useAgentSettings(true);
   const [text, setText] = useState<string | null>(null);
@@ -423,6 +423,13 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           className="block w-full resize-y rounded-lg border bg-background p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
         />
         {error && <p className="text-sm text-rose-600">{error}</p>}
+        <div className="space-y-1.5 border-t pt-3">
+          <p className="text-sm font-medium">Restart SMART-E</p>
+          <p className="text-sm text-muted-foreground">
+            After changing its code (agent/, mcp/console/) or a model key in .env. Run it from any folder; a reply in progress is cut off.
+          </p>
+          <CopyBlock text={restart} />
+        </div>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={save} disabled={saving || settings.isLoading}>{saving ? 'Saving…' : 'Save'}</Button>
@@ -493,7 +500,19 @@ function HistoryList({ activeId, onOpen, onRemove, onRename }: {
   );
 }
 
-function Offline({ error }: { error?: string }) {
+function Offline({ status, error }: { status?: AgentStatus; error?: string }) {
+  const restart = agentRestartCommand(status);
+  if (status && !status.key) {
+    return (
+      <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm">
+        <p className="font-medium">SMART-E needs a model API key</p>
+        <p className="text-muted-foreground">
+          Add one of ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GEMINI_API_KEY, XAI_API_KEY or CURSOR_API_KEY to the repo's .env, then restart SMART-E (from any folder):
+        </p>
+        <CopyBlock text={restart} />
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm">
       <p className="font-medium">SMART-E isn't running</p>
@@ -501,6 +520,8 @@ function Offline({ error }: { error?: string }) {
         It runs on this computer, next to the dashboard. Start-Stack starts it automatically; or from the repo:
       </p>
       <CopyBlock text={'.\\scripts\\Start-Agent.ps1'} />
+      <p className="text-muted-foreground">If its container is up but stuck, restart it (from any folder):</p>
+      <CopyBlock text={restart} />
       <p className="text-xs text-muted-foreground">Looking for it at {AGENT_URL}{error ? ` (${error})` : ''}.</p>
     </div>
   );
@@ -733,7 +754,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
           onRename={chat.rename}
         />
       )}
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDialog restart={agentRestartCommand(status.data)} onClose={() => setShowSettings(false)} />}
       {forkAt && (
         <ForkDialog
           text={forkAt.text}
@@ -749,7 +770,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
 
       <OpenFileContext.Provider value={setViewing}>
         <div ref={scroller} onScroll={savePlace} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-          {!status.isLoading && !online && <Offline error={status.data?.error ?? (status.error as Error | null)?.message} />}
+          {!status.isLoading && !online && <Offline status={status.data} error={status.data?.error ?? (status.error as Error | null)?.message} />}
           {chat.loadError && <p className="text-xs text-rose-600">{chat.loadError}</p>}
           {online && chat.items.length === 0 && (
             <div className="space-y-2 pt-2">
