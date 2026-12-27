@@ -9,18 +9,22 @@ SAC learner. Three PowerShell scripts in `scripts\` handle the full lifecycle:
 
 | Script | Purpose |
 |---|---|
-| `scripts\Start-Stack.ps1` | Bring the docker stack + N Unity clients up |
+| `scripts\Start-Stack.ps1` | Bring the docker stack up, plus N Unity clients with `-Unity` |
 | `scripts\Stop-Stack.ps1`  | Kill Unity clients, their supervisor windows, and tear the docker stack down |
 | `scripts\Restart-Stack.ps1` | Stop-Stack followed by Start-Stack |
 
-All three accept `-N <int>` to override the default of 4 actors, plus
-`-StaggerSeconds`, `-Popup`, `-SkipUnity`, and `-WaitForRosServersSeconds` —
-see each script's help block for details.
+Unity clients are opt-in: `Start-Stack.ps1` and `Restart-Stack.ps1` only
+launch them (and the Watchdog) with `-Unity`, since the mjlab robots need no
+Unity. With `-Unity` they accept `-N <int>` for the number of actors, plus
+`-StaggerSeconds`, `-Popup` and `-WaitForRosServersSeconds`; `-SkipUnity`
+still works and matches the default. See each script's help block for details.
+Clients can also be started later on a running stack with
+`scripts\Start-Clients.ps1 -N <n>`.
 
 ### Bring everything up
 
 ```powershell
-.\scripts\Start-Stack.ps1
+.\scripts\Start-Stack.ps1 -Unity -N 4
 ```
 
 This will:
@@ -138,7 +142,7 @@ Use the scale overlay (no auto-trainer), two Unity clients, then exec the
 trainer yourself:
 
 ```powershell
-.\scripts\Restart-Stack.ps1 -N 2
+.\scripts\Restart-Stack.ps1 -Unity -N 2
 ```
 
 When both Unity windows are up:
@@ -182,15 +186,16 @@ Same parameters as the `*-Stack` versions (`-N`, `-StaggerSeconds`,
 # Single-actor smoke test (one Unity client, no parallelism). When the
 # scale.yml overlay is loaded sim-controller's auto-run is disabled, so
 # even with -N 1 you start the trainer manually:
-.\scripts\Start-Stack.ps1 -N 1
+.\scripts\Start-Stack.ps1 -Unity -N 1
 docker compose -f docker-compose.yml -f compose/scale.yml exec sim-controller `
   bash /python_ws/src/run_trainer.sh
 
 # Tile small popup windows for quick visual inspection of multi-actor runs
-.\scripts\Start-Stack.ps1 -Popup
+.\scripts\Start-Stack.ps1 -Unity -Popup
 
-# Bring docker up but skip the Unity launch (e.g. to debug a single instance)
-.\scripts\Start-Stack.ps1 -SkipUnity
+# Bring docker up without Unity (the default; e.g. mjlab-only work, or to
+# start a single instance by hand)
+.\scripts\Start-Stack.ps1
 
 # Recycle just the Unity clients without touching docker (keeps reverb /
 # MongoDB / trainer state warm)

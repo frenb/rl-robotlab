@@ -29,7 +29,7 @@ Editor hid this because the Editor compiles current source.
 
 **Do this.** Build `w-course-jetracer` into a dated folder, run
 `scripts\PromoteLatestBuild.ps1`, then check the build (not the Editor)
-connects with `.\scripts\Start-Stack.ps1 -N 1`.
+connects with `.\scripts\Start-Stack.ps1 -Unity -N 1`.
 
 ### Step 2 — Prove `ros-server` builds from scratch
 
