@@ -500,6 +500,8 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   const send = useCallback(async (text: string, pageContext: Record<string, unknown>, extras: SendExtras) => {
     let id = sessionId;
     setBusy(true);
+    setLastError(null);
+    setLastErrorModel(null);
     const imageUrls = (extras.images ?? []).map((i) => `data:${i.media_type};base64,${i.data}`);
     if (extras.rewind != null) setTodos([]);
     setItems((xs) => {

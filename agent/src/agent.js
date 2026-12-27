@@ -465,6 +465,17 @@ export function cleanTodos(todos) {
     .map((t) => ({ content: t.content, status: ['in_progress', 'completed'].includes(t.status) ? t.status : 'pending' }));
 }
 
+/** A tool call that gives way to Stop: MCP servers keep working on it, but the turn doesn't wait for them. */
+function untilStopped(work, signal) {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('stopped'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('stopped'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /** Run one tool call the model asked for: approval when needed, the to-do list, or the tool itself. */
 async function runTool(call, { session, byName, tools, emit, approve, signal }) {
   const tool = byName.get(call.name);
@@ -499,7 +510,7 @@ async function runTool(call, { session, byName, tools, emit, approve, signal }) 
     try {
       if (reviewed && edit) noteFile(session, call.input.path);
       const args = GOD_TOOLS.has(call.name) ? { ...call.input, lab_token: session.labToken || '' } : call.input;
-      out = await tools.callTool(call.name, args);
+      out = await untilStopped(tools.callTool(call.name, args), signal);
     } catch (e) {
       out = { text: `Tool failed: ${e.message}`, isError: true };
     }

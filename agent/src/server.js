@@ -93,7 +93,7 @@ async function status() {
 
 /** A chat as the page gets it: the review card in place of the kept originals it's built from. */
 function forPage(session) {
-  const { review, reviewNote, ...rest } = session;
+  const { review, reviewNote, labToken, ...rest } = session;
   const card = reviewView(session);
   return card ? { ...rest, review: card } : rest;
 }
@@ -138,6 +138,9 @@ async function streamTurn(req, res, id) {
   session.role = roleFromRequest(req);
   session.godMode = session.role === 'god';
   session.labToken = labTokenFromRequest(req);
+  // A new message is the retry: the last failure (out of credits, a bad key) stops showing until this one fails too.
+  delete session.lastError;
+  delete session.lastErrorModel;
 
   let markDone;
   const run = { controller: new AbortController(), approvals: new Map(), inbox: [], engine: null, session, done: new Promise((r) => { markDone = r; }) };
@@ -164,8 +167,6 @@ async function streamTurn(req, res, id) {
 
   try {
     await runTurn({ session, text, context, options, attachments, images, tools, emit, approve, signal, inbox: run.inbox });
-    delete session.lastError;
-    delete session.lastErrorModel;
   } catch (e) {
     const interrupted = signal.aborted && signal.reason?.message === INTERRUPTED;
     if (!interrupted) console.warn(`${new Date().toISOString()} turn failed in chat ${id} (${session.model}): ${signal.aborted ? `stopped: ${signal.reason?.message}` : e.stack || e.message}`);
@@ -238,7 +239,11 @@ async function route(req, res) {
       return send(req, res, 200, s);
     }
   } else if (!action) {
-    if (req.method === 'GET') return send(req, res, 200, { ...forPage(await loadSession(id)), running: running.has(id) });
+    // A running answer is saved only when it ends, so a page that rejoins it reads the live copy.
+    if (req.method === 'GET') {
+      const run = running.get(id);
+      return send(req, res, 200, { ...forPage(run?.session ?? await loadSession(id)), running: Boolean(run) });
+    }
     if (req.method === 'DELETE') {
       running.get(id)?.controller.abort(new Error('deleted'));
       dropAgent(id);
