@@ -29,6 +29,7 @@ import * as services from './tools/services.js';
 import * as dashboard from './tools/dashboard.js';
 import * as sentis from './tools/sentis.js';
 import * as auth from './tools/auth.js';
+import * as find from './tools/find.js';
 
 export function createServer() {
   const server = new McpServer(
@@ -60,7 +61,7 @@ export function createServer() {
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard, sentis, auth]) {
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard, sentis, auth, find]) {
     group.register(server);
   }
   return server;
