@@ -31,7 +31,7 @@ export function writeDraft(id: string | null, text: string) {
   } catch { /* ignore a full or blocked store */ }
 }
 const MODES: { id: Mode; label: string; hint: string }[] = [
-  { id: 'agent', label: 'Agent', hint: 'Uses every tool; changes wait for approval unless auto-run is on' },
+  { id: 'agent', label: 'Agent', hint: 'Uses every tool; edits and changes that can\'t be undone wait for approval unless auto-run is on' },
   { id: 'ask', label: 'Ask', hint: 'Read-only: looks things up and answers, changes nothing' },
   { id: 'plan', label: 'Plan', hint: 'Read-only: investigates, then writes a step-by-step plan' },
 ];
@@ -294,7 +294,7 @@ export function Composer({ sessionId, prefs, update, models, defaultModel, onlin
           </button>
           {prefs.mode === 'agent' && (
             <button
-              title={prefs.autoRun ? 'Auto-run is on: changes run without asking, code edits included (their diffs stay in the chat); shell commands and PRs still ask' : 'Auto-run is off: every change, code edits included, waits for your approval'}
+              title={prefs.autoRun ? 'Auto-run is on: changes run without asking, code edits included, and a review card at the end lets you accept or reject them all; shell commands and PRs still ask' : 'Auto-run is off: code edits and changes that can\'t be undone wait for your approval'}
               onClick={() => update({ autoRun: !prefs.autoRun })}
               className={cn('grid h-6 w-6 cursor-pointer place-items-center rounded-md text-muted-foreground hover:bg-muted', prefs.autoRun && 'bg-amber-500/20 text-amber-600 dark:text-amber-400')}
             >

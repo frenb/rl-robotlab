@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appendUserContent, needsApproval, toModelContent, toModelTools } from '../src/agent.js';
+import { appendUserContent, asksFirst, needsApproval, toModelContent, toModelTools } from '../src/agent.js';
 
 const text = (t) => ({ type: 'text', text: t });
 
@@ -47,6 +47,19 @@ test('only read-only tools skip approval', () => {
   assert.equal(needsApproval({ annotations: { readOnlyHint: false } }), true);
   assert.equal(needsApproval({}), true);
   assert.equal(needsApproval(undefined), true);
+});
+
+test('in Agent mode undoable tools run without asking; auto-run covers the rest but never shell or PRs', () => {
+  const read = { annotations: { readOnlyHint: true } };
+  const undoable = { annotations: { readOnlyHint: false, destructiveHint: false } };
+  const destructive = { annotations: { readOnlyHint: false, destructiveHint: true } };
+  const unmarked = { annotations: { readOnlyHint: false } };
+  const shellTool = { annotations: { readOnlyHint: false, destructiveHint: true }, alwaysAsk: true };
+  const prTool = { annotations: { readOnlyHint: false, destructiveHint: false }, alwaysAsk: true };
+  const asks = (session) => [read, undoable, destructive, unmarked, shellTool, prTool].map((t) => asksFirst(t, session));
+  assert.deepEqual(asks({ mode: 'agent', autoRun: false }), [false, false, true, true, true, true]);
+  assert.deepEqual(asks({ mode: 'agent', autoRun: true }), [false, false, false, false, true, true]);
+  assert.deepEqual(asks({ mode: 'plan', autoRun: true }), [false, true, true, true, true, true]);
 });
 
 test('tool images reach the model as base64 image blocks, in order with their captions', () => {

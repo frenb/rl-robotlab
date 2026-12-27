@@ -15,6 +15,7 @@ import { fileForViewer, searchFiles, workspace } from './workspace.js';
 import { pullRequests } from './pull_request.js';
 import { authRequired, labTokenFromRequest, roleFromRequest } from './role.js';
 import { modelFailure } from './model_error.js';
+import { decideReview, reviewView, settleReview } from './review.js';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const MAX_IMAGES = 8;
@@ -90,6 +91,13 @@ async function status() {
   return { ...base, ok: hasKey(), tools: listed.length, mcp: 'ok', servers };
 }
 
+/** A chat as the page gets it: the review card in place of the kept originals it's built from. */
+function forPage(session) {
+  const { review, reviewNote, ...rest } = session;
+  const card = reviewView(session);
+  return card ? { ...rest, review: card } : rest;
+}
+
 /** A message body (text, @-attached file paths, images) checked; throws a 400. */
 async function readMessage(req) {
   const body = await readJson(req, 60_000_000);
@@ -138,8 +146,10 @@ async function streamTurn(req, res, id) {
   let finished = false;
 
   res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache', ...cors(req) });
+  let stopReason = null;
   const emit = (e) => {
     if (e.type === 'settings') run.engine = e.engine;
+    if (e.type === 'done') stopReason = e.stop_reason;
     if (!res.writableEnded) res.write(`${JSON.stringify(e)}\n`);
   };
   res.on('close', () => {
@@ -174,6 +184,8 @@ async function streamTurn(req, res, id) {
       session.todos = [];
       emit({ type: 'todos', todos: [] });
     }
+    // A stopped or failed turn shows its card too, so half-done work can be rejected.
+    settleReview(session, stopReason);
     try {
       if (!run.superseded) await saveSession(session);
     } catch (e) {
@@ -226,7 +238,7 @@ async function route(req, res) {
       return send(req, res, 200, s);
     }
   } else if (!action) {
-    if (req.method === 'GET') return send(req, res, 200, { ...(await loadSession(id)), running: running.has(id) });
+    if (req.method === 'GET') return send(req, res, 200, { ...forPage(await loadSession(id)), running: running.has(id) });
     if (req.method === 'DELETE') {
       running.get(id)?.controller.abort(new Error('deleted'));
       dropAgent(id);
@@ -256,7 +268,7 @@ async function route(req, res) {
     const session = await loadSession(id);
     const compacted = await compactSession({ session, tools });
     if (compacted) await saveSession(session);
-    return send(req, res, 200, { ...session, compacted });
+    return send(req, res, 200, { ...forPage(session), compacted });
   } else if (req.method === 'POST' && action === 'fork') {
     // Split the chat at a stored message. That message stays; the other side is a new archived chat.
     if (running.has(id)) return send(req, res, 409, { error: 'wait for the current answer to finish' });
@@ -273,9 +285,18 @@ async function route(req, res) {
       throw e;
     }
     return send(req, res, 200, {
-      session,
+      session: forPage(session),
       archive: { id: archive.id, title: archive.title, archived: true, holds: archive.holds },
     });
+  } else if (req.method === 'POST' && action === 'review') {
+    // Accept or reject everything on the review card; rejecting puts the files back.
+    if (running.has(id)) return send(req, res, 409, { error: 'wait for the current answer to finish' });
+    const { accept } = await readJson(req);
+    if (typeof accept !== 'boolean') return send(req, res, 400, { error: 'accept must be true or false' });
+    const session = await loadSession(id);
+    const outcome = decideReview(session, accept);
+    await saveSession(session);
+    return send(req, res, 200, { ...outcome, session: forPage(session) });
   } else if (req.method === 'PUT' && action === 'todos') {
     // The page ticks items off or dismisses the list; a running answer saves its own copy, so edit that one.
     const todos = cleanTodos((await readJson(req)).todos);

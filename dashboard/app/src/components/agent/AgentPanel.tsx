@@ -1,13 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleSlash, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
+  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, ClipboardCheck, CircleDashed, CircleSlash, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
   Pencil, Plus, Search, Settings, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   AGENT_URL, agentRestartCommand, creditMessage, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
-  type AgentStatus, type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
+  type AgentStatus, type ChatFork, type ChatItem, type ChatPrefs, type ChatReview, type ImageAttachment, type Todo,
 } from '../../lib/agent';
 import { ASK_EVENT, takeAgentAsk } from '../../lib/askAgent';
 import { useSelectedRobot } from '../../lib/robots';
@@ -390,6 +390,87 @@ function TodoPanel({ todos, onChange }: { todos: Todo[]; onChange: (todos: Todo[
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+const REVIEW_VERB: Record<string, string> = { edit: 'edited', create: 'new file', delete: 'deleted' };
+
+/** Everything auto-run changed since the last decision, to keep or undo as a whole. */
+function ReviewCard({ review, onDecide }: { review: ChatReview; onDecide: (accept: boolean) => Promise<void> }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<'accept' | 'reject' | null>(null);
+  const decide = async (accept: boolean) => {
+    setDeciding(accept ? 'accept' : 'reject');
+    try { await onDecide(accept); } finally { setDeciding(null); }
+  };
+  const added = review.files.reduce((n, f) => n + f.added, 0);
+  const removed = review.files.reduce((n, f) => n + f.removed, 0);
+  const stuck = review.files.filter((f) => !f.restorable);
+  return (
+    <div className="space-y-2.5 rounded-lg border border-primary/40 bg-primary/5 p-3 text-xs">
+      <div className="flex items-center gap-1.5 font-medium">
+        <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
+        Review auto-run changes
+        <span className="ml-auto font-mono font-normal text-muted-foreground">
+          {review.files.length} file{review.files.length === 1 ? '' : 's'}{' '}
+          <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>{' '}
+          <span className="text-rose-600 dark:text-rose-400">-{removed}</span>
+        </span>
+      </div>
+      {review.reports.length ? review.reports.map((r, i) => (
+        <div key={i} className="space-y-0.5">
+          {r.title && <p className="text-sm font-semibold">{r.title}</p>}
+          {r.purpose && <p className="text-muted-foreground">{r.purpose}</p>}
+        </div>
+      )) : <p className="text-muted-foreground">SMART-E didn't summarize this work; the files it changed are below.</p>}
+      {!!review.files.length && (
+        <ul className="divide-y rounded border bg-card">
+          {review.files.map((f) => (
+            <li key={f.path}>
+              <button onClick={() => setOpen(open === f.path ? null : f.path)} className="flex w-full cursor-pointer items-start gap-1.5 px-2 py-1.5 text-left hover:bg-muted">
+                <ChevronRight className={cn('mt-0.5 h-3 w-3 shrink-0 text-muted-foreground transition-transform', open === f.path && 'rotate-90')} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono" title={f.path}>{f.path}</span>
+                  {f.what && <span className="block text-muted-foreground">{f.what}</span>}
+                </span>
+                <span className="shrink-0 font-mono">
+                  <span className="text-muted-foreground">{REVIEW_VERB[f.kind]} </span>
+                  <span className="text-emerald-600 dark:text-emerald-400">+{f.added}</span>{' '}
+                  <span className="text-rose-600 dark:text-rose-400">-{f.removed}</span>
+                </span>
+              </button>
+              {open === f.path && f.diff && (
+                <div className="max-h-80 overflow-auto border-t">
+                  <DiffLines text={f.diff} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!review.actions.length && (
+        <div>
+          <p className="font-medium">Also done, and not undone by Reject</p>
+          <ul className="mt-0.5 space-y-0.5 text-muted-foreground">
+            {review.actions.map((a, i) => (
+              <li key={i} className="truncate font-mono" title={a.input}>{a.name} {a.input}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!!stuck.length && (
+        <p className="text-amber-600 dark:text-amber-400">Too big to keep a copy of, so Reject leaves {stuck.map((f) => f.path).join(', ')} as it is now.</p>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" disabled={!!deciding} onClick={() => decide(true)}>
+          {deciding === 'accept' ? 'Accepting…' : 'Accept all'}
+        </Button>
+        <Button size="sm" disabled={!!deciding} onClick={() => decide(false)}>
+          {deciding === 'reject' ? 'Rejecting…' : 'Reject all'}
+        </Button>
+        <span className="self-center text-[11px] text-muted-foreground">Reject puts every file back as it was.</span>
+      </div>
     </div>
   );
 }
@@ -862,7 +943,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
                 <ForkHere canFork={canFork} onFork={startFork} />
               </div>
             ) : it.kind === 'tool' ? (
-              it.name === 'todo_write' ? null : (
+              it.name === 'todo_write' || it.name === 'report_changes' ? null : (
                 <div key={it.id}>
                   <ToolCard item={it} live={chat.busy} onDecide={(allow) => chat.decide(it.id, allow)} />
                   <ForkHere canFork={canFork} onFork={startFork} />
@@ -890,6 +971,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
             );
           })}
           <ForkNotes side="below" forks={chat.forks} onOpen={openChat} />
+          {chat.review && !chat.busy && <ReviewCard review={chat.review} onDecide={chat.decideReview} />}
           {showWorkingFooter && (
             <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
               <Spinner className="h-3.5 w-3.5 shrink-0 border-primary/30 border-t-primary" />

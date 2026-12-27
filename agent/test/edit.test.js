@@ -4,6 +4,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { runTurn } from '../src/agent.js';
 import { config, REPO_DIR } from '../src/config.js';
+import { decideReview, reviewView, settleReview, takeReviewNote } from '../src/review.js';
 import { previewChange, unifiedDiff, workspace } from '../src/workspace.js';
 
 Object.assign(config, { anthropicKey: 'test-key', cursorKey: '', openaiKey: '', googleKey: '', xaiKey: '' });
@@ -78,18 +79,18 @@ function fakeApi(name, input) {
   };
 }
 
-async function turn(name, input, approve, prefs = { autoRun: true }) {
+async function turn(name, input, approve, prefs = { autoRun: true }, session = { id: 'e1', messages: [], usage: {}, todos: [] }) {
   const realFetch = globalThis.fetch;
   const events = [];
   let asked = 0;
   fakeApi(name, input);
+  Object.assign(session, { mode: 'agent', ...prefs });
   try {
-    const session = { id: 'e1', messages: [], usage: {}, todos: [], mode: 'agent', ...prefs };
     await runTurn({ session, text: 'change it', tools: workspace, emit: (e) => events.push(e), approve: async () => (asked++, approve) });
   } finally {
     globalThis.fetch = realFetch;
   }
-  return { asked, call: events.find((e) => e.type === 'tool_call'), result: events.find((e) => e.type === 'tool_result') };
+  return { asked, session, call: events.find((e) => e.type === 'tool_call'), result: events.find((e) => e.type === 'tool_result') };
 }
 
 test('with auto-run off, an edit waits for approval with its diff; declining leaves the file alone', async () => {
@@ -127,4 +128,50 @@ test('an edit that cannot apply fails without asking', async () => {
   assert.equal(asked, 0);
   assert.equal(c.approval, 'auto');
   assert.match(result.text, /isn't in/);
+});
+
+test('auto-run edits go on one review card at the end; rejecting puts the files back', async () => {
+  const p = scratch('review.txt', 'v1\n');
+  const made = `${DIR}/review-new.txt`;
+  const { session } = await turn('edit_file', { path: p, old_string: 'v1', new_string: 'v2' }, false);
+  assert.equal(reviewView(session), null, 'hidden until the turn settles');
+  await turn('write_file', { path: made, content: 'fresh\n' }, false, { autoRun: true }, session);
+  await turn('edit_file', { path: p, old_string: 'v2', new_string: 'v3' }, false, { autoRun: true }, session);
+  await turn('report_changes', { title: 'Bump the version', purpose: 'Testing the card', changes: [{ path: p, what: 'v1 to v3' }] }, false, { autoRun: true }, session);
+  settleReview(session, 'end_turn');
+
+  const card = reviewView(session);
+  assert.deepEqual(card.reports.map((r) => r.title), ['Bump the version']);
+  assert.deepEqual(card.files.map((f) => [f.path, f.kind, f.what]), [[p, 'edit', 'v1 to v3'], [made, 'create', undefined]]);
+  assert.match(card.files[0].diff, /^-v1\n\+v3$/m, 'one diff from the original, however many edits');
+
+  const out = decideReview(session, false);
+  assert.deepEqual(out.restored.sort(), [made, p].sort());
+  assert.equal(fs.readFileSync(abs(p), 'utf8'), 'v1\n');
+  assert.equal(fs.existsSync(abs(made)), false);
+  assert.equal(session.review, undefined);
+  assert.match(takeReviewNote(session).text, /^<review_decision>\nThe user rejected/);
+  assert.equal(takeReviewNote(session), null);
+});
+
+test('accepting keeps the changes; edits approved one by one get no card', async () => {
+  const p = scratch('keep.txt', 'a\n');
+  const { session } = await turn('edit_file', { path: p, old_string: 'a', new_string: 'b' }, false);
+  settleReview(session, 'end_turn');
+  assert.equal(decideReview(session, true).accepted, true);
+  assert.equal(fs.readFileSync(abs(p), 'utf8'), 'b\n');
+
+  const q = scratch('manual.txt', 'a\n');
+  const manual = await turn('edit_file', { path: q, old_string: 'a', new_string: 'b' }, true, { autoRun: false });
+  settleReview(manual.session, 'end_turn');
+  assert.equal(manual.session.review, undefined);
+});
+
+test('a turn that stops at its step limit keeps the card for the next one', async () => {
+  const p = scratch('steps.txt', 'a\n');
+  const { session } = await turn('edit_file', { path: p, old_string: 'a', new_string: 'b' }, false);
+  settleReview(session, 'max_steps');
+  assert.equal(reviewView(session), null);
+  settleReview(session, 'end_turn');
+  assert.equal(reviewView(session).files.length, 1);
 });

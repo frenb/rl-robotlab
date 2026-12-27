@@ -9,6 +9,7 @@ import { loadSettings } from './settings.js';
 import { EDIT_TOOLS, fileForViewer, previewChange } from './workspace.js';
 import { jobUpdates, noteContext, noteJobs, updatesBlock, watchedJobs } from './jobs.js';
 import { GOD_TOOLS, PRODUCTION_TOOLS, roleNote, toolsForRole } from './role.js';
+import { holdReview, noteAction, noteFile, noteReport, REPORT_TOOL, REVIEW_TAG, takeReviewNote } from './review.js';
 
 const MAX_RESULT_CHARS = 24_000;
 const UI_RESULT_CHARS = 6_000;
@@ -23,10 +24,10 @@ export const COMPACT_ACK = 'Understood. I have the summary of our earlier conver
 /** Hidden assistant note so a chat that now ends on the fork point still starts a fresh turn. */
 export const FORK_ACK = 'Understood. Messages after this point were archived; I will continue from here.';
 export const MODES = ['agent', 'ask', 'plan'];
-const HIDDEN_USER_TEXT = new RegExp(`^<(${CONTEXT_TAG}|${FILE_TAG}|${SUMMARY_TAG})[\\s>]`);
+const HIDDEN_USER_TEXT = new RegExp(`^<(${CONTEXT_TAG}|${FILE_TAG}|${SUMMARY_TAG}|${REVIEW_TAG})[\\s>]`);
 
 const MODE_NOTES = {
-  agent: 'Mode: Agent. Use any tool; the ones that change things wait for approval unless the user turned on auto-run, which covers code edits (edit_file, write_file, delete_file) too. Host shell (run_command) and pull requests always wait for approval.',
+  agent: 'Mode: Agent. Use any tool. Console tools that change things but are not destructive run without asking. Destructive ones, and code edits (edit_file, write_file, delete_file), wait for approval unless the user turned on auto-run. Host shell (run_command) and pull requests always wait for approval. With auto-run on, finish a change that edited files with report_changes so the user can accept or reject it as a whole.',
   ask: "Mode: Ask. Only read-only tools are available. Answer and explain; don't propose to run or change anything unless asked how.",
   plan: 'Mode: Plan. Only read-only tools are available. Investigate first, then reply with a concrete, numbered plan: what to change or run, in what order, which files, jobs or designs it touches, and how to check it worked. Track the steps with todo_write. Don\'t carry the plan out; the user switches to Agent mode for that.',
 };
@@ -90,6 +91,17 @@ export function needsApproval(tool) {
   return !tool?.annotations?.readOnlyHint;
 }
 
+/**
+ * Whether a call waits for the user. In Agent mode a tool that declares it isn't destructive
+ * (the undoable console tools) runs without asking, auto-run approves the rest, and alwaysAsk
+ * tools (shell, PRs) always ask. Missing annotations count as destructive, as in MCP.
+ */
+export function asksFirst(tool, session) {
+  if (!needsApproval(tool)) return false;
+  if (tool?.alwaysAsk || session.mode !== 'agent') return true;
+  return !(session.autoRun || tool?.annotations?.destructiveHint === false);
+}
+
 /** The tools a mode offers: everything in Agent mode, read-only ones in Ask and Plan. */
 export function toolsForMode(tools, mode) {
   return mode === 'agent' ? tools : tools.filter((t) => !needsApproval(t));
@@ -133,7 +145,7 @@ function webNote(on, supported) {
 function systemPrompt(tools, mode, web) {
   const base = fs.existsSync(config.promptFile) ? fs.readFileSync(config.promptFile, 'utf8') : '';
   const today = new Date().toISOString().slice(0, 10);
-  const gated = tools.filter(needsApproval).map((t) => t.name).join(', ');
+  const gated = tools.filter((t) => asksFirst(t, { mode: 'agent' })).map((t) => t.name).join(', ');
   const robots = robotLines();
   const skills = skillLines();
   const { instructions } = loadSettings();
@@ -144,7 +156,7 @@ function systemPrompt(tools, mode, web) {
       ? `## Skills\nWritten procedures for recurring jobs. When a request matches one, read its SKILL.md with read_file before starting and follow it.\n${skills.join('\n')}`
       : '',
     instructions ? `## The user's standing instructions\n${instructions}` : '',
-    `Today is ${today}.${gated ? ` Tools that change things and so wait for the user's approval: ${gated}.` : ''}`,
+    `Today is ${today}.${gated ? ` Tools that wait for the user's approval in Agent mode when auto-run is off: ${gated}.` : ''}`,
   ].filter(Boolean).join('\n\n');
   return [
     { type: 'text', text: stable, cache_control: { type: 'ephemeral' } },
@@ -391,10 +403,11 @@ async function prepare(session, tools) {
   const params = requestParams(info, session.params?.effort ?? session.effort);
   const cursor = info.engine === 'cursor' ? cursorSelection(info, session.params) : null;
   const listed = toolsForRole(toolsForMode(await tools.listTools(), session.mode), session.role, session.godMode);
-  const byName = new Map([...listed, TODO_TOOL].map((t) => [t.name, t]));
-  const modelTools = [...toModelTools([...listed, TODO_TOOL]), ...(session.web && info.web ? WEB_TOOLS : [])];
+  const own = session.mode === 'agent' ? [TODO_TOOL, REPORT_TOOL] : [TODO_TOOL];
+  const byName = new Map([...listed, ...own].map((t) => [t.name, t]));
+  const modelTools = [...toModelTools([...listed, ...own]), ...(session.web && info.web ? WEB_TOOLS : [])];
   const web = `${webNote(session.web, info.web)}\n\n${roleNote(session.role)}`;
-  return { info, params, cursor, listed, byName, modelTools, system: systemPrompt(listed, session.mode, web) };
+  return { info, params, cursor, listed, own, byName, modelTools, system: systemPrompt(listed, session.mode, web) };
 }
 
 /** Replace the history with a model-written summary, keeping usage and to-dos. */
@@ -455,12 +468,14 @@ export function cleanTodos(todos) {
 /** Run one tool call the model asked for: approval when needed, the to-do list, or the tool itself. */
 async function runTool(call, { session, byName, tools, emit, approve, signal }) {
   const tool = byName.get(call.name);
-  // Auto-run (Agent mode) approves every change, code edits included; alwaysAsk tools (shell, PRs) always ask.
   // Edits always get a preview: it carries the diff to the panel and fails an edit that can't apply.
+  // A tool's own check (run_command's why_no_tool) fails a call the same way, before anyone is asked.
   const edit = Boolean(tool) && EDIT_TOOLS.has(call.name);
   const preview = tool?.alwaysAsk || edit ? previewChange(call.name, call.input) : null;
-  const auto = session.mode === 'agent' && Boolean(session.autoRun);
-  const gated = needsApproval(tool) && !preview?.error && (tool?.alwaysAsk || !auto);
+  const problem = preview?.error ?? tool?.check?.(call.input) ?? null;
+  const gated = asksFirst(tool, session) && !problem;
+  // Work auto-run does (not what the user approved call by call) goes on the review card.
+  const reviewed = session.mode === 'agent' && Boolean(session.autoRun) && !gated && needsApproval(tool);
   emit({ type: 'tool_call', id: call.id, name: call.name, input: call.input, approval: gated ? 'pending' : 'auto', ...(preview && !preview.error ? { preview } : {}) });
   let out;
   if (GOD_TOOLS.has(call.name) && !session.godMode) {
@@ -469,21 +484,26 @@ async function runTool(call, { session, byName, tools, emit, approve, signal }) 
     out = { text: `${call.name} is not available for a user. Open a pull request with create_pull_request instead.`, isError: true };
   } else if (!tool) {
     out = { text: `${call.name} isn't available${session.mode === 'agent' ? '' : ` in ${session.mode} mode; the user can switch to Agent mode for it`}.`, isError: true };
-  } else if (preview?.error) {
-    out = { text: preview.error, isError: true };
+  } else if (problem) {
+    out = { text: problem, isError: true };
   } else if (call.name === TODO_TOOL.name) {
     session.todos = cleanTodos(call.input?.todos);
     emit({ type: 'todos', todos: session.todos });
     out = { text: 'To-do list updated.' };
+  } else if (call.name === REPORT_TOOL.name) {
+    if (session.review || session.autoRun) noteReport(session, call.input);
+    out = { text: session.autoRun ? 'Noted; the user sees it on the review card when this answer ends.' : 'Auto-run is off, so there is no review card; the user approved each change as it happened.' };
   } else if (gated && !(await approve(call))) {
     out = { text: 'The user declined this tool call. Ask what they would like instead.', isError: true };
   } else {
     try {
+      if (reviewed && edit) noteFile(session, call.input.path);
       const args = GOD_TOOLS.has(call.name) ? { ...call.input, lab_token: session.labToken || '' } : call.input;
       out = await tools.callTool(call.name, args);
     } catch (e) {
       out = { text: `Tool failed: ${e.message}`, isError: true };
     }
+    if (reviewed && !edit && !out.isError) noteAction(session, call.name, call.input);
   }
   if (signal?.aborted) throw signal.reason ?? new Error('stopped');
   if (!out.isError && out.text && noteJobs(session, call.name, out.text)) emit({ type: 'jobs', jobs: watchedJobs(session) });
@@ -512,7 +532,8 @@ export async function runTurn({ session, text, context, options, attachments = [
   applyOptions(session, options);
   if (options?.rewind != null) rewind(session, options.rewind);
   const prep = await prepare(session, tools);
-  const { info, params, cursor, listed, byName, modelTools, system } = prep;
+  const { info, params, cursor, listed, own, byName, modelTools, system } = prep;
+  holdReview(session);
   const web = Boolean(session.web && info.web);
   const effort = info.engine === 'openai' ? directEffort(info, session.params) : params.effort;
   emit({ type: 'settings', model: session.model, engine: info.engine, mode: session.mode, params: cursor?.selection.params ?? (effort ? [{ id: 'effort', value: effort }] : []), web });
@@ -540,8 +561,9 @@ export async function runTurn({ session, text, context, options, attachments = [
       ...(m.images?.length ? { images: m.images.map((i) => `data:${i.media_type};base64,${i.data}`) } : {}) });
     return [...attachmentBlocks(m.attachments || []), ...imageBlocks(m.images || []), { type: 'text', text: m.text }];
   });
+  const decision = takeReviewNote(session);
   const before = session.messages.length;
-  appendUserContent(session.messages, [...(ctx ? [ctx] : []), ...(updates ? [updates] : []), ...files, ...pictures, { type: 'text', text }]);
+  appendUserContent(session.messages, [...(ctx ? [ctx] : []), ...(updates ? [updates] : []), ...(decision ? [decision] : []), ...files, ...pictures, { type: 'text', text }]);
   if (!session.title) session.title = text.replace(/\s+/g, ' ').trim().slice(0, 80);
   const toolEnv = { session, byName, tools, emit, approve, signal };
 
@@ -552,9 +574,9 @@ export async function runTurn({ session, text, context, options, attachments = [
       selection: cursor.selection,
       contextLimit: cursor.context,
       preamble: [...system.map((b) => b.text), CURSOR_NOTE].join('\n\n'),
-      userText: [ctx?.text, updates?.text, ...files.map((f) => f.text), text].filter(Boolean).join('\n\n'),
+      userText: [ctx?.text, updates?.text, decision?.text, ...files.map((f) => f.text), text].filter(Boolean).join('\n\n'),
       images,
-      toolDefs: [...listed, TODO_TOOL],
+      toolDefs: [...listed, ...own],
       web,
       runTool: (call) => runTool(call, toolEnv),
       emit,
@@ -574,7 +596,7 @@ export async function runTurn({ session, text, context, options, attachments = [
         model: info.id,
         system: system.map((b) => b.text).join('\n\n'),
         messages: session.messages,
-        tools: [...listed, TODO_TOOL],
+        tools: [...listed, ...own],
         effort: directEffort(info, session.params),
         callMeta: session.callMeta,
         signal,
