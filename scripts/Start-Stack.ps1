@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Bring the entire robotaxi stack up: docker compose containers
-    (with the scale overlay) followed by N Unity clients, each in
-    its own supervised PowerShell window.
+    Bring the stack up: docker compose containers (with the scale
+    overlay), and with -Unity also N Unity clients, each in its own
+    supervised PowerShell window.
 
 .DESCRIPTION
-    Two phases:
+    Two phases; the second only with -Unity:
 
     1. ``docker compose -f docker-compose.yml -f compose/scale.yml up -d``
        starts the base + scale-overlay services (ros-server,
@@ -25,9 +25,14 @@
     not-yet-listening port. Default 8s is conservative; tune via
     -WaitForRosServersSeconds if your machine is faster.
 
+.PARAMETER Unity
+    Also launch Unity clients (and the Watchdog that recovers car
+    training). Off by default: the mjlab robots need no Unity, and the
+    clients can be started later with scripts\Start-Clients.ps1 -N <n>.
+
 .PARAMETER N
-    Number of Unity clients to spawn. Default 2. Forwarded to
-    RunNClients.ps1.
+    With -Unity, number of Unity clients to spawn. Default 1. Forwarded
+    to Start-Clients.ps1.
 
 .PARAMETER StaggerSeconds
     Seconds between spawning each Unity client. Default 15. Multi-actor
@@ -47,9 +52,8 @@
     consistently logs "Connection refused" before connecting.
 
 .PARAMETER SkipUnity
-    Bring up only the docker stack, skip the Unity launch. Useful when
-    you want to control Unity timing manually (e.g. to debug a single
-    instance).
+    Kept so older commands still work; skipping Unity is now the
+    default. Overrides -Unity when both are given.
 
 .PARAMETER SkipWatchdog
     Skip launching the Watchdog. Useful for one-off manual runs where
@@ -68,13 +72,13 @@
 .PARAMETER Duck
     Also start the duck-trainer service from compose/duck.yml (Microduck
     training with mjlab on MuJoCo Warp). Off by default; the duck needs
-    no Unity clients, so -Duck -SkipUnity brings up a duck-only session.
+    no Unity clients.
     Also opens the duck's live 3D view window (scripts/Watch-Duck.ps1).
 
 .PARAMETER Beni
     Also start the beni-trainer service from compose/beni.yml (OpenBeni
     training with mjlab >=1.6 on MuJoCo Warp). Off by default; no Unity
-    clients required (-Beni -SkipUnity is a Beni-only session).
+    clients required.
 
 .PARAMETER SkipDuckViewer
     With -Duck, don't open the live 3D view window.
@@ -83,13 +87,10 @@
     .\scripts\Start-Stack.ps1
 
 .EXAMPLE
-    .\scripts\Start-Stack.ps1 -Duck -SkipUnity
+    .\scripts\Start-Stack.ps1 -Duck
 
 .EXAMPLE
-    .\scripts\Start-Stack.ps1 -N 2 -Popup
-
-.EXAMPLE
-    .\scripts\Start-Stack.ps1 -SkipUnity
+    .\scripts\Start-Stack.ps1 -Unity -N 2 -Popup
 
 .EXAMPLE
     .\scripts\Start-Stack.ps1 -SkipWatchdog
@@ -100,6 +101,7 @@ param(
     [double]$StaggerSeconds = 15,
     [switch]$Popup,
     [int]$WaitForRosServersSeconds = 8,
+    [switch]$Unity,
     [switch]$SkipUnity,
     [switch]$SkipWatchdog,
     [switch]$SkipAgent,
@@ -165,9 +167,9 @@ if ($SkipAgent) {
     Write-Host "SMART-E bridge runs in compose (service agent)."
 }
 
-if ($SkipUnity) {
+if ($SkipUnity -or -not $Unity) {
     Write-Host ""
-    Write-Host "Skipping Unity launch (-SkipUnity). Stack docker side is up."
+    Write-Host "Stack docker side is up. Unity clients not started; add -Unity, or run scripts\Start-Clients.ps1 -N <n>."
     return
 }
 

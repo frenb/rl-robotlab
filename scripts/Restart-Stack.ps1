@@ -13,13 +13,19 @@
     you don't need a restart - re-run ``python robotaxi.py --num-envs
     N`` instead.
 
-    All Unity-launch parameters are forwarded to Start-Stack.ps1.
+    All Unity-launch parameters are forwarded to Start-Stack.ps1. Unity
+    clients only come back with -Unity.
     Stop-Stack.ps1 always performs a full ``docker compose down`` here
     (no -KeepDocker pass-through, since the whole point of restart is
     to recycle the containers).
 
+.PARAMETER Unity
+    Also relaunch Unity clients (and the Watchdog) on the way back up.
+    Off by default.
+
 .PARAMETER N
-    Number of Unity clients to spawn on the way back up. Default 2.
+    With -Unity, number of Unity clients to spawn on the way back up.
+    Default 2.
 
 .PARAMETER StaggerSeconds
     Seconds between spawning each Unity client. Default 15. See
@@ -33,14 +39,14 @@
     Unity. Default 8.
 
 .PARAMETER SkipUnity
-    Skip the Unity launch on the way back up. Same effect as
-    ``Start-Stack.ps1 -SkipUnity``.
+    Kept so older commands still work; skipping Unity is now the
+    default. Overrides -Unity when both are given.
 
 .EXAMPLE
     .\scripts\Restart-Stack.ps1
 
 .EXAMPLE
-    .\scripts\Restart-Stack.ps1 -N 2 -Popup
+    .\scripts\Restart-Stack.ps1 -Unity -N 2 -Popup
 #>
 [CmdletBinding()]
 param(
@@ -48,6 +54,7 @@ param(
     [double]$StaggerSeconds = 15,
     [switch]$Popup,
     [int]$WaitForRosServersSeconds = 8,
+    [switch]$Unity,
     [switch]$SkipUnity,
     [switch]$SkipWatchdog
 )
@@ -70,6 +77,7 @@ $startArgs = @{
     StaggerSeconds           = $StaggerSeconds
     WaitForRosServersSeconds = $WaitForRosServersSeconds
 }
+if ($Unity)        { $startArgs.Unity        = $true }
 if ($Popup)        { $startArgs.Popup        = $true }
 if ($SkipUnity)    { $startArgs.SkipUnity    = $true }
 if ($SkipWatchdog) { $startArgs.SkipWatchdog = $true }

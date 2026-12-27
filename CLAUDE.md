@@ -108,7 +108,7 @@ For the full car stack, once its images exist, the lifecycle is PowerShell,
 not raw compose:
 
 ```powershell
-.\scripts\Start-Stack.ps1      # compose up + scale overlay + 4 supervised Unity clients
+.\scripts\Start-Stack.ps1      # compose up + scale overlay; add -Unity -N 4 for supervised Unity clients
 .\scripts\Stop-Stack.ps1       # supervisors, then Unity, then compose down
 .\scripts\Restart-Stack.ps1    # for compose/network/command changes
 ```
