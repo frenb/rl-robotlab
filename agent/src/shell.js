@@ -4,8 +4,9 @@
  * (restart_services, set_unity_clients, …) when they cover the job.
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
-import { REPO_DIR } from './config.js';
+import { config, REPO_DIR } from './config.js';
 import { repoPath } from './workspace.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -121,21 +122,70 @@ function formatResult(r) {
   return parts.join('\n');
 }
 
+const MIN_WHY = 20;
+
+/** Why a run_command call can't go ahead before anyone is asked, or null when it can. */
+export function checkCommand(args = {}) {
+  const why = String(args.why_no_tool ?? '').trim();
+  if (why.length < MIN_WHY) {
+    return 'run_command is the last resort. Check your other tools first (the console tools cover services, logs, builds, '
+      + 'jobs, models, designs, Unity clients; read_file, grep and git cover the repo). If none can do this, call again '
+      + 'with why_no_tool naming the tools you checked and why each falls short.';
+  }
+  return null;
+}
+
+const BACKLOG_HEAD = `# Tool backlog
+
+Every host shell command SMART-E ran (\`run_command\`), newest last. Each is a
+candidate for a console tool (\`mcp/console/src/tools/\`) so the next time needs
+no shell and no approval. Delete an entry once a tool covers it.
+`;
+
+/** Append a command SMART-E ran to the backlog; a failure to write is only logged. */
+export function logBacklog(r, why, file = config.toolBacklog) {
+  const fence = '`'.repeat(Math.max(3, ...[...r.command.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  const entry = [
+    '',
+    `## ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC · exit ${r.code}${r.timedOut ? ' (timed out)' : ''} · ${r.shell} · cwd ${r.cwd}`,
+    '',
+    `${fence}${r.shell === 'powershell' ? 'powershell' : 'sh'}`,
+    r.command,
+    fence,
+    '',
+    `Why no tool: ${why.replace(/\s+/g, ' ').trim()}`,
+    '',
+  ].join('\n');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (!fs.existsSync(file)) fs.writeFileSync(file, BACKLOG_HEAD);
+    fs.appendFileSync(file, entry);
+  } catch (e) {
+    console.warn(`tool backlog ${file}: ${e.message}`);
+  }
+}
+
 const TOOLS = [
   {
     name: 'run_command',
     description:
-      'Run a shell command on this computer (the Windows/Linux host that runs the SMART-E bridge), '
-      + 'not inside a Docker container. Working directory defaults to the rl-robotlab repo root and '
-      + 'must stay inside the repo. Prefer dedicated tools (restart_services, set_unity_clients, '
-      + 'build_dashboard, list_services, …) when they fit. Every call waits for the user to approve '
-      + 'it in the panel, even with auto-run on. Do not use this to read .env or other secrets.',
+      'Last resort: run a shell command on this computer (the Windows/Linux host that runs the SMART-E bridge), '
+      + 'not inside a Docker container. Use it only once your other tools are exhausted: the console tools '
+      + '(restart_services, tail_service_log, list_services, build_dashboard, set_unity_clients, the job, model and '
+      + 'design tools, …) and read_file, grep and git for the repo. Say which you checked in why_no_tool; every call is '
+      + 'logged to docs/tool-backlog.md as a candidate for a new tool. Working directory defaults to the rl-robotlab '
+      + 'repo root and must stay inside the repo. Every call waits for the user to approve it in the panel, even with '
+      + 'auto-run on. Do not use this to read .env or other secrets.',
     inputSchema: {
       type: 'object',
       properties: {
         command: {
           type: 'string',
           description: 'Shell command. On Windows this is PowerShell; on Linux/macOS, sh -c.',
+        },
+        why_no_tool: {
+          type: 'string',
+          description: 'Which of your tools you checked for this job and why none of them can do it.',
         },
         working_directory: {
           type: 'string',
@@ -146,10 +196,14 @@ const TOOLS = [
           description: `Kill the command after this many ms (default ${DEFAULT_TIMEOUT_MS}, max ${MAX_TIMEOUT_MS}).`,
         },
       },
-      required: ['command'],
+      required: ['command', 'why_no_tool'],
     },
+    check: checkCommand,
     run: async (args) => {
+      const problem = checkCommand(args);
+      if (problem) throw new Error(problem);
       const r = await runHostCommand(args);
+      logBacklog(r, String(args.why_no_tool));
       const text = formatResult(r);
       // Non-zero exit is reported in the text; mark isError so the model notices.
       return { text, isError: r.code !== 0 || r.timedOut };
@@ -160,16 +214,18 @@ const TOOLS = [
 /**
  * Host shell tools, same shape as the workspace provider.
  * alwaysAsk: approval even with auto-run (no diff preview — see previewChange).
+ * check: refuses a call before the approval card when it skipped the other tools.
  */
 export const shell = {
   name: 'shell',
   async listTools() {
-    return TOOLS.map(({ name, description, inputSchema }) => ({
+    return TOOLS.map(({ name, description, inputSchema, check }) => ({
       name,
       description,
       inputSchema,
       annotations: { readOnlyHint: false, destructiveHint: true },
       alwaysAsk: true,
+      check,
     }));
   },
   async callTool(name, args) {

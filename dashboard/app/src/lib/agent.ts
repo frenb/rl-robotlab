@@ -6,7 +6,7 @@ import { live } from './live';
 /** The agent bridge runs on this machine (agent/, `npm start`), not in the dashboard container. */
 export const AGENT_URL = localStorage.getItem('agentUrl') || 'http://127.0.0.1:8790';
 const SESSION_KEY = 'agentSession';
-const HIDDEN_USER = /^<(page_context|job_updates|attached_file|conversation_summary)[\s>]/;
+const HIDDEN_USER = /^<(page_context|job_updates|attached_file|conversation_summary|review_decision)[\s>]/;
 const SUMMARY_PREFIX = '<conversation_summary>';
 const COMPACT_ACK = 'Understood. I have the summary of our earlier conversation and will continue from it.';
 /** Keep in sync with FORK_ACK in agent/src/agent.js. Hidden; the panel shows a banner instead. */
@@ -101,6 +101,12 @@ export type Approval = 'auto' | 'pending' | 'approved' | 'declined';
 /** What a code edit (edit_file, write_file, delete_file) would change, shown on its approval card. */
 export interface EditPreview { path: string; kind: 'edit' | 'create' | 'overwrite' | 'delete'; diff: string; added: number; removed: number }
 export interface Todo { content: string; status: 'pending' | 'in_progress' | 'completed' }
+/** What auto-run changed since the user last accepted or rejected, shown as one card when an answer ends. */
+export interface ChatReview {
+  reports: { title: string; purpose: string; changes: { path: string; what: string }[] }[];
+  files: (Omit<EditPreview, 'kind'> & { kind: 'edit' | 'create' | 'delete'; restorable: boolean; what?: string })[];
+  actions: { name: string; input: string }[];
+}
 export interface ContextUse { used: number; limit: number }
 export interface ImageAttachment { media_type: string; data: string }
 
@@ -143,6 +149,7 @@ interface StoredSession extends Partial<ChatPrefs> {
   usage: Usage;
   context?: ContextUse;
   todos?: Todo[];
+  review?: ChatReview;
   running?: boolean;
   jobs?: Record<string, { name: string | null; status: RunStatus | null }>;
   messages: { role: 'user' | 'assistant'; content: Block[] }[];
@@ -373,6 +380,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   const [usage, setUsage] = useState<Usage>({});
   const [context, setContext] = useState<ContextUse | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
+  const [review, setReview] = useState<ChatReview | null>(null);
   const [loadedPrefs, setLoadedPrefs] = useState<Partial<ChatPrefs> | null>(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -404,6 +412,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setUsage(s.usage || {});
     setContext(s.context ?? null);
     setTodos(s.todos ?? []);
+    setReview(s.review ?? null);
     setForkMeta({
       archived: Boolean(s.archived),
       forkedFrom: s.forkedFrom,
@@ -451,6 +460,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setUsage({});
     setContext(null);
     setTodos([]);
+    setReview(null);
     setForkMeta({ archived: false, forks: [] });
     setLoadError(null);
     setLastError(null);
@@ -501,6 +511,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
         ...(imageUrls.length ? { images: imageUrls } : {}),
       }];
     });
+    setReview(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     try {
@@ -601,6 +612,28 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     }
   }, [sessionId]);
 
+  /** Keep (accept) or undo (reject) everything on the review card. */
+  const decideReview = useCallback(async (accept: boolean) => {
+    if (!sessionId) return;
+    try {
+      const r = await call<{ restored: string[]; failed: string[]; actions: string[]; session: StoredSession }>(
+        `/sessions/${sessionId}/review`,
+        { method: 'POST', body: JSON.stringify({ accept }) },
+      );
+      setReview(null);
+      const text = accept
+        ? 'Accepted the auto-run changes.'
+        : [
+          `Rejected the auto-run changes: put back ${r.restored.length} file${r.restored.length === 1 ? '' : 's'}.`,
+          r.failed.length ? `Couldn't put back ${r.failed.join(', ')}.` : '',
+          r.actions.length ? `Not undone: ${r.actions.join(', ')}.` : '',
+        ].filter(Boolean).join(' ');
+      setItems((xs) => [...xs, { kind: 'status', text }]);
+    } catch (e) {
+      setItems((xs) => [...xs, { kind: 'error', text: `Couldn't ${accept ? 'accept' : 'reject'} the changes: ${(e as Error).message}` }]);
+    }
+  }, [sessionId]);
+
   const compact = useCallback(async () => {
     if (!sessionId || busy) return;
     setBusy(true);
@@ -640,7 +673,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   }, [qc]);
 
   return {
-    sessionId, items, usage, context, todos, loadedPrefs, busy, ready, loadError, lastError, lastErrorModel, open, send, steer, stop, decide, compact, fork, remove, rename, editTodos,
+    sessionId, items, usage, context, todos, review, loadedPrefs, busy, ready, loadError, lastError, lastErrorModel, open, send, steer, stop, decide, decideReview, compact, fork, remove, rename, editTodos,
     archived: forkMeta.archived, forkedFrom: forkMeta.forkedFrom, sourceTitle: forkMeta.sourceTitle, holds: forkMeta.holds, forks: forkMeta.forks,
   };
 }

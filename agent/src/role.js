@@ -23,7 +23,7 @@ export function roleNote(role) {
   if (role === 'user') {
     return 'Role: user. edit_file, write_file, delete_file and run_command are not available. Change the repo by opening a pull request with create_pull_request for a branch that already exists. Do not try the blocked tools.';
   }
-  return 'Role: god. File edits and run_command are available and still wait for approval.';
+  return 'Role: god. File edits and run_command are available; approval follows the mode note.';
 }
 
 function b64urlToBuf(s) {
