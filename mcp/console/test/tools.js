@@ -20,7 +20,7 @@ const required = ['list_jobs', 'create_job', 'get_weakness_map', 'get_difficult_
   'suggest_start_gates', 'list_models', 'lint_reward_design', 'list_proposals', 'get_unity_clients', 'set_unity_clients', 'set_unity_headless', 'rebuild_gym_inplace', 'get_gym', 'get_reward_term_catalog',
   'list_reward_specs', 'write_task_reward_spec', 'get_task_reward_spec_write',
   'scaffold_robot', 'check_robot', 'start_robot_smoke', 'start_robot_worker', 'run_robot_tests',
-  'list_services', 'tail_service_log', 'restart_services', 'run_car_tests', 'build_dashboard', 'set_lab_auth'];
+  'list_services', 'tail_service_log', 'restart_services', 'run_car_tests', 'build_dashboard', 'set_lab_auth', 'find_in_lab'];
 const missing = required.filter((n) => !names.has(n));
 const undocumented = tools.filter((t) => !t.description).map((t) => t.name);
 
@@ -29,6 +29,30 @@ if (missing.length || undocumented.length) {
   if (missing.length) console.error(`missing: ${missing.join(', ')}`);
   if (undocumented.length) console.error(`no description: ${undocumented.join(', ')}`);
   process.exit(1);
+}
+
+{
+  const { parseQuery, scoreText } = await import('../src/tools/find.js');
+  const assert = (await import('node:assert/strict')).default;
+  const robots = [{ id: 'g1', display_name: 'Unitree G1' }, { id: 'go1', display_name: 'Unitree Go1' }, { id: 'roboracer', display_name: 'Roboracer (car)' },
+    { id: 'jetracer_mujoco', display_name: 'JetRacer (MuJoCo)' }, { id: 'openduck', display_name: 'Open Duck Mini' }, { id: 'tron1', display_name: 'LimX TRON1' }];
+  let p = parseQuery('where is the reward spec for Unitree G1', robots);
+  assert.equal(p.robot.id, 'g1');
+  assert.deepEqual(p.kinds, ['reward_spec']);
+  assert.deepEqual(p.terms, []);
+  p = parseQuery('G1 stairs curriculum run', robots);
+  assert.deepEqual([p.robot.id, p.kinds, p.terms], ['g1', ['curriculum_run'], ['stairs']]);
+  p = parseQuery('show me the arm swing checkpoints for g1', robots);
+  assert.deepEqual([p.robot.id, p.kinds, p.terms], ['g1', ['model'], ['arm', 'swing']]);
+  assert.equal(parseQuery('tron1 velocity gym', robots).robot.id, 'tron1');
+  assert.equal(parseQuery('the car reward', robots).robot.id, 'roboracer');
+  assert.equal(parseQuery('jetracer mujoco track', robots).robot.id, 'jetracer_mujoco');
+  assert.equal(parseQuery('open duck mini gyms', robots).robot.id, 'openduck');
+  assert.equal(parseQuery('where is the leaderboard', robots).pages[0].link, '/app/models?view=leaderboard');
+  assert.equal(scoreText(['arm', 'swing'], 'g1-climb-arm-swing'), 6);
+  assert.equal(scoreText(['arm', 'stairs'], 'g1-climb-arm-swing', 'stairs run'), 4);
+  assert.equal(scoreText(['jump'], 'g1-climb-arm-swing'), -1);
+  console.log('find_in_lab parsing: ok');
 }
 
 {
