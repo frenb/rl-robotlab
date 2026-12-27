@@ -68,7 +68,7 @@ interventions, none of which were about the model.
 
 ### 0. Bring up the stack
 
-`scripts/Start-Stack.ps1 -N <clients>` starts the Docker Compose stack
+`scripts/Start-Stack.ps1 -Unity -N <clients>` starts the Docker Compose stack
 (`mongo`, `dashboard`, `sim-controller`, `fly-brain`, the `ros-server-*`
 bridges, `madscientist`), launches `N` supervised Unity clients in Windows
 Terminal tabs, and starts `scripts/Watchdog.ps1`. It does **not** start the
