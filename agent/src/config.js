@@ -57,6 +57,8 @@ export const config = {
   databaseName: env.DATABASE_NAME || 'robotaxi',
   promptFile: path.join(AGENT_DIR, 'prompt.md'),
   settingsFile: path.join(AGENT_DIR, '.settings.json'),
+  // Every run_command lands here, as a candidate for a console tool.
+  toolBacklog: path.join(REPO_DIR, 'docs', 'tool-backlog.md'),
   // Pages that may talk to the bridge: the dashboard and the Vite dev server.
   origins: (env.AGENT_ORIGINS || 'http://localhost,http://127.0.0.1,http://localhost:5173,http://127.0.0.1:5173')
     .split(',').map((s) => s.trim()).filter(Boolean),
